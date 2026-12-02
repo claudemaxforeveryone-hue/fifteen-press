@@ -175,6 +175,21 @@ export function optStamp(locked, lockMs, foundMs, limitMs) {
   return locked ? Math.min(at(lockMs), limitMs) : limitMs + at(foundMs);
 }
 
+/**
+ * The stamp the other side's optimal answer gets on this side. A peer that says whether it locked in (lk 1 or 0)
+ * is believed to within two seconds of when its answer got here. One that does not say is on a version from
+ * before the lock decided a tie, where the time it sends may be when it found the answer: its lock is timed by
+ * when the answer arrived, and nothing else. arrivedMs and foundMs are on this side's clock, from "go".
+ */
+export function optStampSeen(lk, saidMs, arrivedMs, foundMs, limitMs) {
+  const at = (v) => Math.max(1, Math.round(v) || 0);
+  const late = limitMs + Math.min(at(foundMs), limitMs);
+  if (lk === 0) return late;
+  const here = at(arrivedMs);
+  const v = lk === 1 ? Math.min(Math.max(at(saidMs), here - 2000), here) : here;
+  return v <= limitMs ? v : late;
+}
+
 /** Is a new solution better than the best so far? Shorter wins; the first of two equals stands. */
 export const betterAttempt = (len, best) => best == null || len < best;
 

@@ -48,6 +48,20 @@ test("an optimal round is only called once both have stopped, and goes to the sh
   assert.equal(M.optStamp(true, 0, 0, limit), 1, "never zero: a zero time reads as no answer");
   assert.equal(M.optStamp(true, 99999, 0, limit), limit);
   assert.equal(M.optStamp(false, 0, NaN, limit), limit + 1);
+  // the other side's answer, as seen from here
+  // an older version sends when it found the answer (5 s): that is ignored, the lock is when it got here (41 s)
+  assert.equal(M.optStampSeen(undefined, 5000, 41000, 5000, limit), 41000);
+  assert.equal(M.callRound("opt", player("done", M.optStamp(true, 40000, 30000, limit), 58), player("done", M.optStampSeen(undefined, 5000, 41000, 5000, limit), 58)), "host", "found first, locked second, on an old version: loses");
+  assert.equal(M.callRound("opt", player("done", M.optStamp(true, 40000, 30000, limit), 58), player("done", M.optStampSeen(undefined, 35000, 39000, 35000, limit), 58)), "guest", "an old version that locks first still wins");
+  // an old version the clock took: it arrives after the limit and stands behind every lock
+  assert.equal(M.optStampSeen(undefined, 5000, limit + 180, 5000, limit), limit + 5000);
+  // this version says whether it locked, and is believed to within two seconds of the arrival
+  assert.equal(M.optStampSeen(1, 40000, 40150, 9000, limit), 40000);
+  assert.equal(M.optStampSeen(1, 1, 40150, 9000, limit), 38150, "a lock claimed far earlier than it arrived is pulled up");
+  assert.equal(M.optStampSeen(1, 50000, 40150, 9000, limit), 40150, "and never later than it arrived");
+  assert.equal(M.optStampSeen(0, limit + 9000, limit + 200, 9000, limit), limit + 9000);
+  assert.equal(M.optStampSeen(0, 12, 20000, 9000, limit), limit + 9000, "no lock is no lock, whatever time comes with it");
+  assert.equal(M.optStampSeen(1, limit, limit + 90, 9000, limit), limit);
   assert.equal(M.callRound("opt", player("done", 5000, 58), player("done", 5000, 58)), "draw");
   assert.equal(M.callRound("opt", player("done", 20000, 90), player("dnf")), "host");
   assert.equal(M.callRound("opt", player("dnf"), player("dnf")), "draw");

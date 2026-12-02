@@ -138,6 +138,7 @@ export class VersusView {
     this.oppFc = "";
     this.oppElo = null;
     this.oppV = PROTOCOL;
+    this.oppLk = true;
     this.score = { me: 0, opp: 0 };
     this.rounds = [];
     this.round = null;
@@ -323,6 +324,7 @@ export class VersusView {
     this.oppElo = null;
     this.oppAv = null;
     this.oppV = PROTOCOL;
+    this.oppLk = true;
     this.score = { me: 0, opp: 0 };
     this.rounds = [];
     this.matchOver = null;
@@ -1106,6 +1108,7 @@ export class VersusView {
       fc: this.data.fc,
       elo: this.data.elo.friends,
       av: publicAvatar(this.myAvatar()),
+      lk: 1, // this version stamps an optimal answer with its lock, and says so on each one
       N: this.N,
       room: this.role === "host" ? this.room : null,
       score: this.role === "host" ? { host: this.score.me, guest: this.score.opp } : null,
@@ -1385,6 +1388,7 @@ export class VersusView {
         this.oppName = cleanName(msg.name) || "Friend";
         if (this.oppName === this.myName) this.oppName += " (2)";
         this.oppV = msg.v | 0 || 1;
+        this.oppLk = msg.lk === 1;
         this.oppFc = D.isFriendCode(msg.fc) && msg.fc !== this.data.fc ? msg.fc : "";
         this.oppElo = this.oppV >= 2 && msg.elo != null ? D.cleanElo(msg.elo) : null;
         // a pattern or a letter from the known set, whatever was sent. an older friend sends none and gets their letter
@@ -1542,6 +1546,9 @@ export class VersusView {
           const least = o.exact ? o.d : Math.max(o.floor || 0, 1);
           if (r.opp.moves < least || (r.opp.moves - least) % 2 !== 0) r.opp.status = "dnf";
           else r.opp.best = r.opp.moves;
+          // when it locked in is taken from this side's clock, closely for a friend who says it locked and wholly for
+          // one on an older version. an engine's answer is stamped as it is made
+          if (!this.bot) r.opp.ms = M.optStampSeen(msg.lk, r.opp.ms, performance.now() - (r.goAt || this.goAt), r.opp.bestAt || r.opp.ms, r.rules.limit * 1000);
         } else {
           if (r.row) {
             r.row.oms = Math.round(r.opp.ms);
@@ -1911,6 +1918,12 @@ export class VersusView {
         else if (this.oppV < 4) text += " They are on an older version, so grief, optimal, big boards and the extras are off until they update.";
         else if (this.role === "host" && !D.MODES_V4.includes(this.room.mode)) text += ` They are on 5.9, which has no ${M.MODE_NAMES[this.room.mode].toLowerCase()} rounds yet: it is a plain race until they update.`;
       }
+      // an optimal room with a friend from before the lock decided a tie
+      if (!this.bot && !this.oppLk && rules.mode === "opt" && !(r && r.winner))
+        text +=
+          this.role === "host"
+            ? " They are on an older version, so their lock-in is timed from your side until they update (a hard refresh: Ctrl+Shift+R)."
+            : " They are on an older version and they call the rounds, so a tie on length is only sure to go to the first lock once they update (a hard refresh: Ctrl+Shift+R).";
     }
     return { text, tone };
   }
@@ -3601,7 +3614,7 @@ export class VersusView {
       r.me.moves = r.me.best;
       // a tie on length goes to the first lock, so the answer is stamped with when it was locked in
       r.me.ms = M.optStamp(!!locked, performance.now() - this.goAt, r.me.bestAt, r.rules.limit * 1000);
-      this.send({ t: "done", n: r.n, ms: r.me.ms, m: r.me.moves });
+      this.send({ t: "done", n: r.n, ms: r.me.ms, m: r.me.moves, lk: locked ? 1 : 0 });
     } else {
       r.me.status = "dnf";
       this.send({ t: "dnf", n: r.n });
