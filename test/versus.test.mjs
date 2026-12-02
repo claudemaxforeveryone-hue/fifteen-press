@@ -197,3 +197,64 @@ test("the log: unrated kinds leave the ratings alone, and optimal rounds keep ou
   assert.deepEqual([o.n, o.known, o.best, o.mean], [1, 1, 6, 6]);
   assert.ok(D.load().elo.engine > before, "the rated race still counted");
 });
+
+test("running out of time does not hand the round to someone who has not finished either", () => {
+  const out = (capped) => ({ status: "dnf", ms: 0, moves: 0, passed: false, capped });
+  assert.equal(M.callRound("race", out(true), player("solving")), null, "the guest is still on its own clock");
+  assert.equal(M.callRound("race", player("solving"), out(true)), null);
+  assert.equal(M.callRound("race", out(true), out(true)), "draw", "nobody finished inside the limit");
+  assert.equal(M.callRound("race", out(true), player("done", 41000)), "guest");
+  assert.equal(M.callRound("grief", player("done", 41000), out(true)), "host");
+  assert.equal(M.callRound("race", out(true), out(false)), "draw");
+  assert.equal(M.callRound("race", out(false), player("solving")), "guest", "a give up still ends it at once");
+});
+
+test("the charge clock puts a ceiling on what anyone can have earned", () => {
+  assert.equal(M.maxEarned(6000, 0), 0);
+  assert.equal(M.maxEarned(6000, 2999), 0);
+  assert.equal(M.maxEarned(6000, 3000), 1);
+  assert.equal(M.maxEarned(6000, 8999), 1);
+  assert.equal(M.maxEarned(6000, 9000), 2);
+  assert.equal(M.maxEarned(0, 9000), 0);
+  assert.equal(M.maxEarned(6000, NaN), 0);
+  // an honest player who spends every charge the moment it arrives never beats the ceiling
+  const c = new M.Charger(6000, 0);
+  let spent = 0;
+  for (let t = 0; t <= 120000; t += 250) {
+    c.tick(t);
+    while (c.spend(t)) spent++;
+    assert.ok(spent <= M.maxEarned(6000, t));
+  }
+  assert.equal(spent, M.maxEarned(6000, 120000));
+});
+
+test("a refund never takes a hand over three", () => {
+  const c = new M.Charger(6000, 0);
+  c.tick(60000);
+  assert.equal(c.n, 3);
+  c.refund();
+  assert.equal(c.n, 3);
+  c.spend(60000);
+  c.refund();
+  assert.equal(c.n, 3);
+  assert.equal(c.tick(999999), 0, "a full hand earns nothing more");
+});
+
+test("a shortest length from the other side has to be possible", () => {
+  // my own bound says at least 40, and I already hold a solution of 52
+  assert.ok(M.plausibleOptimal(46, 4, 40, 52));
+  assert.ok(M.plausibleOptimal(52, 4, 40, 52));
+  assert.ok(M.plausibleOptimal(40, 4, 40, null));
+  assert.ok(!M.plausibleOptimal(1, 4, 40, 52), "under my lower bound");
+  assert.ok(!M.plausibleOptimal(45, 4, 40, 52), "wrong parity");
+  assert.ok(!M.plausibleOptimal(54, 4, 40, 52), "longer than a solution I already have");
+  assert.ok(!M.plausibleOptimal(82, 4, 40, null), "no 4x4 scramble needs more than 80");
+  assert.ok(!M.plausibleOptimal(2 ** 31, 4, 40, null));
+  assert.ok(!M.plausibleOptimal("46", 4, 40, null));
+  assert.ok(!M.plausibleOptimal(46.5, 4, 40, null));
+  assert.ok(!M.plausibleOptimal(20, 5, 10, null), "optimal rounds are 3x3 and 4x4 only");
+  for (let i = 0; i < 40; i++) {
+    const board = E.scrambleFromSeed("p" + i, 3);
+    assert.ok(M.plausibleOptimal(E.distance3(board), 3, E.heuristic(board, 3), null));
+  }
+});

@@ -69,6 +69,28 @@ export class Charger {
 }
 
 /**
+ * The most charges anyone can have earned `elapsed` ms into a round. The clock stops while a hand is full,
+ * so the true count is never over this: a grief past it did not come from an honest game.
+ */
+export function maxEarned(every, elapsed) {
+  if (!(every > 0) || !(elapsed >= every / 2)) return 0;
+  return 1 + Math.floor((elapsed - every / 2) / every);
+}
+
+/** The longest a shortest solution can be: 31 on 3x3, 80 on 4x4. */
+export const LONGEST = { 3: 31, 4: 80 };
+
+/**
+ * Is a shortest length the other side reports believable? It can never be under my own lower bound,
+ * over a solution I already hold, or of the wrong parity (every solution of one scramble shares it).
+ */
+export function plausibleOptimal(d, N, floor, best) {
+  if (!Number.isInteger(d) || d < 1 || d > (LONGEST[N] || 0)) return false;
+  if (d < floor || (d - floor) % 2 !== 0) return false;
+  return best == null || d <= best;
+}
+
+/**
  * The moves a shove makes: a short random walk of the gap that never steps straight back and never
  * leaves the board solved. Returns the directions (the way the gap travels).
  */
@@ -127,6 +149,9 @@ export function callRound(mode, a, b) {
   }
   if (a.status === "done" && b.status === "done") return a.ms < b.ms ? "host" : b.ms < a.ms ? "guest" : "draw";
   if (a.status === "dnf" && b.status === "dnf") return "draw";
+  // out of time is not a give up: the other side still has to finish to take the round, on a clock of its own
+  if (a.status === "dnf" && a.capped && b.status === "solving") return null;
+  if (b.status === "dnf" && b.capped && a.status === "solving") return null;
   if (a.status === "dnf") return "guest";
   if (b.status === "dnf") return "host";
   if (a.status === "done" && b.passed) return "host";

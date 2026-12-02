@@ -29,7 +29,8 @@ const RESEND = 600; // an unconfirmed message goes out again after this long
 const BEAT = 2000; // each side says "still here" this often
 const SILENCE = 12000; // and gives up on a line that has been quiet this long
 const LEGACY_ROOM = Object.assign({ to: 0, lead: 3, peek: false, rated: false }, D.V4_OFF);
-const OPT_LANE = "versus-opt"; // the solver job that finds the true shortest length of an optimal round
+const OPT_LANE = "versus-opt";
+const BOT_LANE = "versus"; // where versus-bots.js plans the big boards // the solver job that finds the true shortest length of an optimal round
 
 const makeCode = () => D.randomCode(CODE_LEN);
 
@@ -1191,6 +1192,8 @@ export class VersusView {
 
   teardown(silent) {
     this.clearTimers();
+    engineCancel(OPT_LANE);
+    engineCancel(BOT_LANE);
     clearInterval(this.beat);
     this.redialing = false;
     if (this.conn && this.conn.open && !this.conn.bot) {
@@ -1371,10 +1374,11 @@ export class VersusView {
         this.maybeStart();
         break;
       case "start":
-        if (this.role === "guest" && typeof msg.seed === "string" && /^[A-Za-z0-9]{1,32}$/.test(msg.seed) && D.SIZES.includes(msg.N)) {
+        if (this.role === "guest" && this.phase === "idle" && typeof msg.seed === "string" && /^[A-Za-z0-9]{1,32}$/.test(msg.seed) && D.SIZES.includes(msg.N)) {
           // the round is played under exactly what the host sent with it
-          if (msg.room) this.room = D.cleanRoom(msg.room, Object.assign({}, this.room, D.V4_OFF));
-          else Object.assign(this.room, D.V4_OFF);
+          const told = msg.room ? D.cleanRoom(msg.room, Object.assign({}, this.room, D.V4_OFF)) : Object.assign({}, this.room, D.V4_OFF);
+          if (told.mode === "opt" && !D.OPT_SIZES.includes(msg.N)) break;
+          this.room = told;
           this.room.N = msg.N;
           this.room.lead = D.LEADS.includes(msg.lead) ? msg.lead : 3;
           this.room.peek = msg.peek === true;
@@ -1400,31 +1404,41 @@ export class VersusView {
       case "ob": {
         // optimal: the other player has a shorter solution than before
         const r = this.round;
-        if (!r || msg.n !== r.n || r.mode !== "opt" || r.opp.status !== "solving" || !(msg.m > 0)) break;
-        r.opp.best = msg.m | 0;
-        r.opp.bestAt = Number(msg.ms) || 0;
+        if (!r || msg.n !== r.n || r.mode !== "opt" || r.opp.status !== "solving" || !whole(msg.m)) break;
+        r.opp.best = msg.m;
+        r.opp.bestAt = span0(msg.ms);
         this.refreshOpp();
         flash(this.oppStateEl, "vs-beat", 300);
         break;
       }
       case "opt": {
-        // optimal: the other side's solver finished first, so its answer is taken as read
+        // optimal: the other side's solver finished first. Its answer stands in until mine finishes, as long as it can be true
         const r = this.round;
-        if (!r || msg.n !== r.n || !r.opt || r.opt.exact || !(msg.d > 0) || msg.exact !== true) break;
-        r.opt.d = msg.d | 0;
+        if (!r || msg.n !== r.n || !r.opt || r.opt.exact || msg.exact !== true) break;
+        if (!M.plausibleOptimal(msg.d, r.N, Math.max(r.opt.floor || 0, r.opt.d || 0), r.me.best)) break;
+        r.opt.d = msg.d;
         r.opt.exact = true;
+        if (r.row) {
+          r.row.op = msg.d;
+          D.save();
+        }
         if (r.winner) this.showVerdict(r, true);
         this.refresh();
         break;
       }
       case "done": {
         const r = this.round;
-        if (!r || msg.n !== r.n || r.opp.status !== "solving" || !(msg.ms > 0)) break;
+        if (!r || msg.n !== r.n || r.opp.status !== "solving" || !(span0(msg.ms) > 0)) break;
         r.opp.status = "done";
-        r.opp.ms = Number(msg.ms);
-        r.opp.moves = msg.m | 0;
-        if (r.mode === "opt") r.opp.best = r.opp.moves;
-        else {
+        r.opp.ms = span0(msg.ms);
+        r.opp.moves = whole(msg.m) ? msg.m : 0;
+        if (r.mode === "opt") {
+          // a length no solution of this scramble can have is no solution at all
+          const o = r.opt || {};
+          const least = o.exact ? o.d : Math.max(o.floor || 0, 1);
+          if (r.opp.moves < least || (r.opp.moves - least) % 2 !== 0) r.opp.status = "dnf";
+          else r.opp.best = r.opp.moves;
+        } else {
           if (r.row) {
             r.row.oms = Math.round(r.opp.ms);
             D.save();
@@ -1626,10 +1640,10 @@ export class VersusView {
     return this.bot ? this.data.elo.engine : this.data.elo.friends;
   }
   // does a round in this room move the ratings: only a plain race on level terms
-  ratedNow() {
-    if (!D.rateable(this.rules)) return false;
+  ratedNow(rules = this.rules) {
+    if (!D.rateable(rules)) return false;
     if (this.bot) return true;
-    return this.room.rated && this.oppElo != null && this.oppV >= 2;
+    return rules.rated && this.oppElo != null && this.oppV >= 2;
   }
   // who the head start goes to, from where I sit: "me", "opp" or ""
   headFor(rules = this.rules) {
@@ -1745,7 +1759,7 @@ export class VersusView {
           tone = "good";
         } else if (r.heldUntil) text = `${opp} has the head start. You go in ${Math.max(1, Math.ceil((r.heldUntil - performance.now()) / 1000))}.`;
         else text = r.mode === "grief" ? "Go. Spend a charge with Z, X, C or V. Click a tile on their board to nail that one." : "Go.";
-      } else if (!r.winner) text = r.me.status === "done" ? `Done in ${fmtTime(r.me.ms)}. Waiting on ${opp}…` : `Waiting on ${opp}…`;
+      } else if (!r.winner) text = r.me.status === "done" ? `Done in ${fmtTime(r.me.ms)}. Waiting on ${opp}…` : r.me.capped ? `Your time ran out. ${opp} is still on the clock…` : `Waiting on ${opp}…`;
     } else if (this.phase === "idle") {
       if (r && r.winner) {
         text = r.mode === "opt" ? this.optWords(opp, r) : this.raceWords(opp, r);
@@ -2232,7 +2246,7 @@ export class VersusView {
     if (rules.cap && r.mode !== "opt") r.capAt = this.goAt + rules.cap * 1000;
     if (r.mode === "grief") {
       const every = M.chargeEvery(r.N, rules.pace);
-      r.g = { charger: new M.Charger(every, this.goAt), frozenUntil: 0, inkUntil: 0, nailTile: 0, nailUntil: 0, immuneUntil: 0, sent: new Map(), seq: 0 };
+      r.g = { charger: new M.Charger(every, this.goAt), frozenUntil: 0, inkUntil: 0, nailTile: 0, nailUntil: 0, immuneUntil: 0, sent: new Map(), seq: 0, took: 0, asked: 0, askedAt: 0, blockedAt: 0 };
       r.og = { frozenUntil: 0, inkUntil: 0, nailTile: 0, nailUntil: 0 };
       if (this.bot) r.bg = { charger: new M.Charger(every, this.goAt), immuneUntil: 0, fireAt: 0, seq: 0 };
     }
@@ -2390,7 +2404,7 @@ export class VersusView {
     if (this.oppName && !nobody) {
       // each side works out its own rating change from the same two numbers, so the two always mirror each other
       const kind = this.bot ? "engine" : "friends";
-      const rated = this.ratedNow();
+      const rated = this.ratedNow(r.rules);
       const before = this.data.elo[kind];
       const out = D.recordRace({
         kind,
@@ -2500,6 +2514,7 @@ export class VersusView {
     const r = this.round;
     this.clearTimers();
     engineCancel(OPT_LANE);
+    engineCancel(BOT_LANE);
     if (r && !r.winner) {
       // a round cut off by a dropped connection counts for nobody
       this.rounds = this.rounds.filter((x) => x !== r);
@@ -2596,11 +2611,23 @@ export class VersusView {
     const answer = (ok, extra) => this.send(Object.assign({ t: "gr", n: r.n, id: msg.id | 0, ok, k: kind.id }, extra));
     if (!g || this.phase !== "racing" || r.me.status !== "solving" || r.winner || !this.game) return answer(false, { why: "over" });
     const now = performance.now();
+    // nobody presses a key this often: past a dozen a second they are not answered at all
+    if (now - g.askedAt > 1000) {
+      g.askedAt = now;
+      g.asked = 0;
+    }
+    if (++g.asked > 12) return;
+    // more than the clock can have dealt out by now (with a second and a half for the two clocks to disagree)
+    if (g.took >= M.maxEarned(g.charger.every, now - r.goAt + 1500)) return answer(false, { why: "over" });
     if (now < g.immuneUntil || (r.heldUntil && now < r.heldUntil)) {
-      this.sfx("blocked");
-      flash(this.boardWrap, "vs-blocked", 420);
+      if (now - g.blockedAt > 400) {
+        g.blockedAt = now;
+        this.sfx("blocked");
+        flash(this.boardWrap, "vs-blocked", 420);
+      }
       return answer(false, { why: "immune" });
     }
+    g.took++;
     let ms = kind.ms;
     let c = 0;
     if (kind.id === "freeze") g.frozenUntil = now + ms;
@@ -3142,6 +3169,11 @@ export class VersusView {
 }
 
 // time left on an optimal round: tenths under a minute, m:ss above
+// a whole number of moves from the other side, in a range a real round can reach
+const whole = (v) => Number.isInteger(v) && v > 0 && v < 1e6;
+// a time in ms from the other side: a real, finite, positive number or nothing
+const span0 = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 864e5 ? v : 0);
+
 function clockLeft(ms) {
   const s = Math.max(0, ms) / 1000;
   if (s < 60) return s.toFixed(1);
