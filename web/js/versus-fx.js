@@ -483,17 +483,13 @@ export function matchPoint(host, { who, name }) {
 /**
  * The end of a match, over the whole window: the word, the score counting up, every round as a pip, the rating.
  * It takes one click (or the next key the room handles) to go, and goes by itself after a while.
- * With lockMs it stays for exactly that long instead, counting the seconds, and no click sends it away.
- * opts: { won, me, opp, score: { me, opp }, rounds: ["w"|"l"|"d"], target, rating, onPip(won, i), lockMs }
+ * opts: { won, me, opp, score: { me, opp }, rounds: ["w"|"l"|"d"], target, rating, onPip(won, i) }
  * Returns a function that removes it.
  */
 export function finale(opts) {
   for (const old of document.querySelectorAll(".vs-finale")) old.remove();
   if (motion.reduced) return () => {};
   const { won, me, opp, score, rounds = [], target, rating, onPip } = opts;
-  const lock = opts.lockMs > 0 ? opts.lockMs : 0;
-  const born = performance.now();
-  const count = lock ? h("b", { class: "tnum" }, String(Math.ceil(lock / 1000))) : null;
   const word = h("div", { class: "vs-finale-word" });
   letters(word, won ? "match won" : "match lost");
   const mine = h("b", null, "0");
@@ -508,7 +504,7 @@ export function finale(opts) {
   });
   const el = h(
     "div",
-    { class: "vs-finale" + (lock ? " is-locked" : ""), "data-tone": won ? "good" : "bad", role: "status", "aria-label": `${won ? "Match won" : "Match lost"}, ${score.me} to ${score.opp}` },
+    { class: "vs-finale", "data-tone": won ? "good" : "bad", role: "status", "aria-label": `${won ? "Match won" : "Match lost"}, ${score.me} to ${score.opp}` },
     h(
       "div",
       { class: "vs-finale-in", "aria-hidden": "true" },
@@ -517,7 +513,7 @@ export function finale(opts) {
       h("div", { class: "vs-finale-score tnum" }, h("span", { class: "vs-finale-name" }, me), mine, h("i", null, ":"), theirs, h("span", { class: "vs-finale-name" }, opp)),
       h("div", { class: "vs-finale-pips" }, pips),
       rating != null ? h("div", { class: "vs-finale-elo tnum" }, "rating ", h("b", null, rating)) : null,
-      lock ? h("div", { class: "label vs-finale-hint" }, "new match in ", count) : h("div", { class: "label vs-finale-hint" }, "click, or space for a new match"),
+      h("div", { class: "label vs-finale-hint" }, "click, or space for a new match"),
     ),
   );
   document.body.appendChild(el);
@@ -530,16 +526,7 @@ export function finale(opts) {
     el.classList.add("is-leaving");
     setTimeout(() => el.remove(), 260);
   };
-  el.addEventListener("click", () => {
-    if (performance.now() - born >= lock) close();
-  });
-  if (lock) {
-    const beat = setInterval(() => {
-      const left = lock - (performance.now() - born);
-      if (gone || left <= 0) return clearInterval(beat);
-      count.textContent = String(Math.ceil(left / 1000));
-    }, 200);
-  }
+  el.addEventListener("click", close);
   // the score counts up once the word is set, then the rounds tick by
   timers.push(
     setTimeout(() => {
@@ -548,6 +535,154 @@ export function finale(opts) {
     }, 620),
   );
   shown.forEach((x, i) => timers.push(setTimeout(() => onPip && onPip(x === "w", i), 1050 + i * gap)));
-  timers.push(setTimeout(close, lock || (won ? 6200 : 4600) + shown.length * gap));
+  timers.push(setTimeout(close, (won ? 6200 : 4600) + shown.length * gap));
   return close;
+}
+
+/**
+ * A loss, over the whole window, for as long as it is to be sat through. Nothing under it can be reached, and no
+ * key, click or scroll sends it away: it goes when its owner closes it. Space or Enter is no way out either, it
+ * only asks for the next round to be readied the moment this ends.
+ * opts: { ms, word, lines: [text], waiting: text, canReady, still, from: the board it broke out of,
+ *         onReady(), onSecond(secondsLeft), onLine(i) }
+ * Returns { close(), setQueued(on) }.
+ */
+export function lossScreen(opts) {
+  for (const old of document.querySelectorAll(".vs-loss")) old.remove();
+  const { ms, word, lines = [], taunt = "", waiting = "", canReady = false, from = null, onReady, onSecond, onLine } = opts;
+  const still = !!opts.still || motion.reduced;
+  const born = performance.now();
+  const READY = "space: ready the moment this ends";
+  const wordEl = h("h2", { class: "vs-loss-word" });
+  if (still) wordEl.textContent = word;
+  else letters(wordEl, word);
+  // the facts come one at a time, and all of them are up before half the time has gone
+  const step = Math.max(260, Math.min(750, (ms * 0.42) / Math.max(1, lines.length)));
+  const rows = lines.map((text, i) => {
+    const p = h("p", { class: "vs-loss-line" }, text);
+    p.style.setProperty("--at", Math.round(850 + i * step) + "ms");
+    return p;
+  });
+  if (taunt) {
+    const p = h("p", { class: "vs-loss-line vs-loss-taunt" }, taunt);
+    p.style.setProperty("--at", Math.round(850 + lines.length * step + 500) + "ms");
+    rows.push(p);
+  }
+  const count = h("b", { class: "vs-loss-count tnum", "aria-hidden": "true" }, String(Math.ceil(ms / 1000)));
+  const hint = h("p", { class: "label vs-loss-hint", "aria-live": "polite" }, canReady ? READY : "");
+  const bar = h("i", { class: "vs-loss-bar", "aria-hidden": "true" });
+  const el = h(
+    "div",
+    { class: "vs-loss" + (still ? " is-still" : ""), role: "alertdialog", "aria-modal": "true", "aria-label": [word, ...lines, taunt].filter(Boolean).join(" "), tabindex: "-1" },
+    h("div", { class: "vs-loss-in" }, wordEl, h("div", { class: "vs-loss-lines" }, rows)),
+    h("div", { class: "vs-loss-foot" }, h("div", { class: "vs-loss-wait" }, waiting ? h("p", null, waiting) : null, hint), count),
+    bar,
+  );
+  // where the keyboard was, to hand it back afterwards, and the page under the screen, which is out of reach meanwhile
+  const before = document.activeElement;
+  const under = [...document.querySelectorAll("#main, .masthead .drawers, .masthead .player-chip")].filter((x) => !x.inert);
+  document.body.appendChild(el);
+  document.documentElement.classList.add("vs-held");
+  for (const x of under) x.inert = true;
+  let gone = false;
+  let queued = false;
+  let raf = 0;
+  let shown = Math.ceil(ms / 1000);
+  const timers = [];
+
+  // nothing reaches the page: not a shortcut, not the tab key, not a reload. the window's own keys are left alone
+  const keys = (e) => {
+    // the window's own buttons keep their keys
+    if (e.target && e.target.closest && e.target.closest(".winbtns") && e.key !== "Escape") return;
+    e.stopImmediatePropagation();
+    if (e.key === "F11" || e.key === "F12" || (e.altKey && e.key === "F4")) return;
+    e.preventDefault();
+    if (e.type === "keydown" && !e.repeat && (e.key === " " || e.key === "Enter") && canReady && !queued) {
+      // kept only if there is still a room to be ready in
+      if (onReady && onReady() === false) return;
+      queued = true;
+      hint.textContent = "ready the moment this ends";
+    }
+  };
+  // a click, a scroll, a drag: all of it stops here, unless it is on the window's own buttons
+  const points = (e) => {
+    if (e.target && e.target.closest && e.target.closest(".winbtns")) return;
+    e.stopImmediatePropagation();
+    if (e.cancelable) e.preventDefault();
+  };
+  const focus = (e) => {
+    if (e.target !== el && !(e.target && e.target.closest && e.target.closest(".winbtns"))) el.focus({ preventScroll: true });
+  };
+  const KEYS = ["keydown", "keyup", "keypress"];
+  const POINTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "wheel", "touchstart", "touchmove", "dragstart"];
+  const start = () => {
+    for (const t of KEYS) window.addEventListener(t, keys, true);
+    for (const t of POINTS) window.addEventListener(t, points, { capture: true, passive: false });
+    document.addEventListener("focusin", focus, true);
+    el.focus({ preventScroll: true });
+
+    // the show: the board it came from breaks up, and ash keeps falling for as long as it lasts
+    if (!still) {
+      // the show is extra: if any of it fails, the screen and its count carry on without it
+      const fall = () => {
+        try {
+          ash(el, { count: 34 });
+        } catch (e) {
+          /* no ash */
+        }
+      };
+      try {
+        if (from && from.isConnected) shards(from, token("--alert", "#ff8a8a"), { count: 46, speed: 460 });
+      } catch (e) {
+        /* no shards */
+      }
+      timers.push(setTimeout(fall, 200));
+      for (let t = 1700; t < ms - 1200; t += 1500) timers.push(setTimeout(fall, t));
+    }
+    lines.forEach((_, i) => timers.push(setTimeout(() => !gone && onLine && onLine(i), 850 + i * step)));
+
+    const tick = (now) => {
+      if (gone) return;
+      const left = Math.max(0, ms - (now - born));
+      bar.style.transform = `scaleX(${(left / ms).toFixed(4)})`;
+      const secs = Math.max(1, Math.ceil(left / 1000));
+      if (secs !== shown) {
+        shown = secs;
+        count.textContent = String(secs);
+        if (!still) flash(count, "vs-loss-tick", 220);
+        if (onSecond) onSecond(secs);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  };
+
+  const handle = {
+    close() {
+      if (gone) return;
+      gone = true;
+      cancelAnimationFrame(raf);
+      timers.forEach(clearTimeout);
+      for (const t of KEYS) window.removeEventListener(t, keys, true);
+      for (const t of POINTS) window.removeEventListener(t, points, { capture: true });
+      document.removeEventListener("focusin", focus, true);
+      document.documentElement.classList.remove("vs-held");
+      for (const x of under) x.inert = false;
+      if (before && before.isConnected && before !== document.body && typeof before.focus === "function") before.focus({ preventScroll: true });
+      el.classList.add("is-leaving");
+      setTimeout(() => el.remove(), 220);
+    },
+    setQueued(on) {
+      queued = !!on;
+      hint.textContent = queued ? "ready the moment this ends" : canReady ? READY : "";
+    },
+  };
+  try {
+    start();
+  } catch (e) {
+    // half a screen would shut the page off for good: take all of it down again and let the caller cope
+    handle.close();
+    throw e;
+  }
+  return handle;
 }

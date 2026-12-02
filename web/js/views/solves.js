@@ -10,6 +10,7 @@ const SORTS = [
   { value: "oldest", label: "Oldest first", key: "date", dir: 1 },
   { value: "fastest", label: "Fastest", key: "time", dir: 1 },
   { value: "slowest", label: "Slowest", key: "time", dir: -1 },
+  { value: "rated", label: "Highest rated", key: "rating", dir: -1 },
   { value: "easiest", label: "Easiest scramble", key: "diff", dir: 1 },
   { value: "hardest", label: "Hardest scramble", key: "diff", dir: -1 },
   { value: "fair", label: "Best for its scramble", key: "perOptimal", dir: 1 },
@@ -43,9 +44,9 @@ const KINDS = [
 ];
 
 // The table opens on the five columns that say how a solve went. "Every column" adds the rest.
-const COLUMNS_SHORT = ["time", "moves", "tps", "diff", "efficiency"];
-const COLUMNS = ["time", "moves", "tps", "diff", "excess", "efficiency", "accuracy", "wasted", "stops", "gapMax"];
-const HEAT_KEYS = ["time", "moves", "tps", "diff", "perOptimal", "excess", "accuracy", "stops", "gapMax", "overLine"];
+const COLUMNS_SHORT = ["time", "rating", "moves", "tps", "diff", "efficiency"];
+const COLUMNS = ["time", "rating", "moves", "tps", "diff", "excess", "efficiency", "accuracy", "wasted", "stops", "gapMax"];
+const HEAT_KEYS = ["time", "rating", "moves", "tps", "diff", "perOptimal", "excess", "accuracy", "stops", "gapMax", "overLine"];
 
 const dateOf = { key: "date", label: "Date", short: "Date", get: (s) => s.date, better: null };
 const col = (key) => (key === "date" ? dateOf : metric(key));

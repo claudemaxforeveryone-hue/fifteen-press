@@ -213,6 +213,7 @@ function boot() {
   app.views.solves = new SolvesView(document.getElementById("view-solves"), ctx);
   app.views.blind = new BlindView(document.getElementById("view-blind"), ctx);
   app.views.versus = new VersusView(document.getElementById("view-versus"), ctx);
+  app.views.versus.resumeHold(); // a loss that was being sat through when the app closed
   app.views.profile = new ProfileView(document.getElementById("view-profile"), ctx);
   app.views.settings = new SettingsView(
     document.getElementById("view-settings"),

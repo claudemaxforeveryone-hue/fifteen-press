@@ -6,6 +6,7 @@ import { lineChart } from "../charts.js";
 import { accountLabel } from "../account.js";
 import * as D from "../versus-data.js";
 import { avatarEl, cleanAvatar, readPhoto, MARKS, MARK_NAMES, TONES, TONE_NAMES } from "../avatar.js";
+import { soloHistory, signed } from "../solo-rating.js";
 
 const board = (n) => `${n}×${n}`;
 const pct = (x) => Math.round(x * 100) + "%";
@@ -59,7 +60,7 @@ export class ProfileView {
     clear(this.root);
     this.root.append(this.head(p, d));
     if (this.picking) this.root.append(this.picker(p));
-    this.root.append(this.versus(d), this.boards(p, d), this.recent(d), this.foot(p));
+    this.root.append(this.solo(p), this.versus(d), this.boards(p, d), this.recent(d), this.foot(p));
   }
 
   head(p, d) {
@@ -250,6 +251,60 @@ export class ProfileView {
     );
   }
 
+  /* ---------- solving alone ---------- */
+
+  solo(p) {
+    const s = soloHistory(this.store.solves({ profileId: p.id, clean: true }));
+    if (!s.n)
+      return h(
+        "section",
+        { class: "pf-block" },
+        h("h2", { class: "sub-title" }, "Solo"),
+        h("p", { class: "hint-text pf-empty" }, "No rated solves yet."),
+        h("div", null, h("a", { class: "btn btn--primary", href: "#play" }, "Solve one")),
+      );
+    const cell = (label, value, sub) => h("div", null, h("div", { class: "label" }, label), h("div", { class: "figure tnum" }, value), sub ? h("div", { class: "sub" }, sub) : null);
+    const last = s.rows[s.rows.length - 1];
+    const best = s.rows.reduce((a, b) => (b.perf > a.perf ? b : a));
+    const form = s.rows.slice(-12);
+    const formAvg = Math.round(form.reduce((a, b) => a + b.perf, 0) / form.length);
+    const today = new Date().setHours(0, 0, 0, 0);
+    const before = s.rows.filter((r) => r.date < today);
+    const dayMove = before.length && before.length < s.rows.length ? s.rating - before[before.length - 1].after : null;
+    const chartEl = h("div", { class: "pf-chart" });
+    if (s.rows.length > 1) {
+      // a long history is thinned to a few hundred points, always keeping the newest
+      const every = Math.max(1, Math.ceil(s.rows.length / 300));
+      const points = s.rows.map((r, i) => ({ x: i + 1, y: r.after })).filter((pt, i, all) => i % every === 0 || i === all.length - 1);
+      const ys = points.map((pt) => pt.y);
+      requestAnimationFrame(() => {
+        if (!chartEl.isConnected) return;
+        lineChart(chartEl, [{ name: "solo", color: "var(--chart-a)", points }], {
+          height: 170,
+          yMin: Math.floor((Math.min(...ys) - 20) / 50) * 50,
+          yMax: Math.ceil((Math.max(...ys) + 20) / 50) * 50,
+          xLabel: "rated solves",
+          xFmt: (v) => (Number.isInteger(v) ? String(v) : ""),
+          title: "Solo rating after each rated solve",
+        });
+      });
+    }
+    return h(
+      "section",
+      { class: "pf-block" },
+      h("h2", { class: "sub-title" }, "Solo"),
+      h(
+        "div",
+        { class: "specimen specimen--4 pf-cells", title: "A solve is rated as the 1v1 engine that would have tied it on that board. Hinted, coached and practice solves are left out." },
+        cell("solo rating", s.rating, "peak " + s.peak),
+        cell("last solve", last.delta == null ? "set" : signed(last.delta), `rated ${last.perf}, ${board(last.N)} in ${fmtTime(last.ms)}`),
+        cell("best solve", best.perf, `${board(best.N)} in ${fmtTime(best.ms)}, ${relDate(best.date)}`),
+        cell("last " + form.length, formAvg, dayMove == null ? `${s.n} rated solve${s.n === 1 ? "" : "s"}` : `${signed(dayMove)} today, ${s.n} rated`),
+      ),
+      s.rows.length > 1 ? chartEl : null,
+    );
+  }
+
   /* ---------- 1v1 ---------- */
 
   versus(d) {
@@ -258,7 +313,7 @@ export class ProfileView {
         "section",
         { class: "pf-block" },
         h("h2", { class: "sub-title" }, "1v1"),
-        h("p", { class: "hint-text pf-empty" }, "No rounds yet. Race a friend or an engine and both ratings start moving from 1000."),
+        h("p", { class: "hint-text pf-empty" }, "No rounds yet."),
         h("div", null, h("a", { class: "btn btn--primary", href: "#versus" }, "Open 1v1")),
       );
     const t = D.tally(d.log);
@@ -314,7 +369,7 @@ export class ProfileView {
         "section",
         { class: "pf-block" },
         h("h2", { class: "sub-title" }, "Boards"),
-        h("p", { class: "hint-text pf-empty" }, "Nothing solved yet. Your best time and average for each board size show up here."),
+        h("p", { class: "hint-text pf-empty" }, "Nothing solved yet."),
       );
     const rows = sizes.map((N) => {
       const s = summarize(solo.filter((x) => x.N === N));

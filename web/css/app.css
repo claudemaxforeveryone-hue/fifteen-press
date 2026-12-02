@@ -889,6 +889,17 @@ input[type="checkbox"]:checked::after {
 .is-covered .hole {
   visibility: hidden;
 }
+/* a board kept from view says so, so the empty frame does not read as a fault */
+.vs-opp .is-covered::after {
+  content: "hidden";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
 .cover {
   position: absolute;
   inset: 0;
@@ -1222,6 +1233,43 @@ input[type="checkbox"]:checked::after {
   font-size: 12px;
   color: var(--ink-2);
   margin-bottom: 16px;
+}
+.proof-card .proof-rating {
+  margin: -8px 0 16px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.proof-rating b {
+  font-weight: 400;
+  color: var(--ink);
+}
+.proof-rating .proof-move.is-up {
+  color: var(--spot);
+}
+.proof-rating .proof-move.is-down {
+  color: var(--ink-3);
+}
+.ticket .seed-line .seed-rating {
+  margin-left: 10px;
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ticket .seed-line .seed-rating b {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.ticket .seed-line .seed-rating b.is-up {
+  color: var(--spot);
+}
+.hello-rating {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+.hello-rating:hover {
+  border-bottom-color: var(--ink-3);
 }
 .proof-card .actions {
   display: flex;
@@ -4257,10 +4305,9 @@ td.act {
 }
 .vs-opt {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 .vs-roomwords {
   margin: 0;
@@ -4414,15 +4461,6 @@ td.act {
 .vs-room,
 .vs-lobby {
   --vs-ice: #a9dcff;
-}
-.vs-modenote {
-  max-width: 46ch;
-  min-height: 36px;
-  margin: -4px 0 0;
-  line-height: 1.5;
-}
-.vs-enginebar + .vs-modenote {
-  margin: -8px 0 16px;
 }
 .vs-grief[hidden],
 .vs-optbar[hidden],
@@ -5071,7 +5109,7 @@ input.vs-num {
   }
 }
 
-/* 1v1, 5.10: fog, power-ups, the ladder and relay, and the big moments (a round won or lost, match point, the match).
+/* 1v1, 5.10: fog, power-ups and the ladder, and the big moments (a round won or lost, match point, the match).
    Every class still starts with vs-. What moves is switched off for .motion-reduced at the foot of the block:
    the state it shows stays, the travel goes. */
 .vs-room,
@@ -5085,7 +5123,7 @@ input.vs-num {
   position: relative;
 }
 
-/* the strip under the board for bonus tiles, a climb and a relay */
+/* the strip under the board for bonus tiles and a climb */
 .vs-extra {
   width: 100%;
   min-height: 36px;
@@ -5305,55 +5343,6 @@ input.vs-num {
   }
 }
 
-/* relay: whose hands the board is in, and how many moves until it changes */
-.vs-hand {
-  padding-bottom: 2px;
-  border-bottom: 2px solid transparent;
-  font-size: 12px;
-  text-transform: lowercase;
-  color: var(--ink-3);
-  transition:
-    color 160ms var(--ease-out),
-    border-color 160ms var(--ease-out);
-}
-.vs-hand.is-on {
-  color: var(--ink);
-  border-bottom-color: var(--spot);
-}
-.vs-baton {
-  flex: 1 1 80px;
-  max-width: 240px;
-  display: flex;
-  gap: 2px;
-}
-.vs-baton i {
-  flex: 1 1 0;
-  height: 8px;
-  background: var(--paper-3);
-  transition: background-color 120ms var(--ease-out);
-}
-.vs-baton i.is-left {
-  background: var(--spot);
-}
-.vs-baton.is-mate i.is-left {
-  background: var(--ink-3);
-}
-.vs-board.is-mate .chase {
-  outline: 1px dashed var(--ink-3);
-  outline-offset: 3px;
-}
-.vs-board.is-mate .tile {
-  cursor: default;
-}
-.vs-handover {
-  animation: vs-handover 420ms var(--ease-out);
-}
-@keyframes vs-handover {
-  35% {
-    scale: 0.985;
-  }
-}
-
 /* ---- the big moments ---- */
 
 /* a round won: the tiles lift one after another along the diagonal, and a lamp passes over the board */
@@ -5539,11 +5528,6 @@ input.vs-num {
 .vs-finale.is-leaving {
   opacity: 0;
 }
-/* waiting out a loss: no click sends it away, and none is taken from the room under it */
-.vs-finale.is-locked {
-  pointer-events: none;
-  cursor: default;
-}
 .vs-finale[data-tone="good"]::before {
   content: "";
   position: absolute;
@@ -5684,7 +5668,6 @@ input.vs-num {
 .motion-reduced .tile.vs-grab,
 .motion-reduced .is-shielded .chase,
 .motion-reduced .vs-climbed .chase,
-.motion-reduced .vs-handover,
 .motion-reduced .vs-cheer .tile,
 .motion-reduced .vs-cheer .chase::before,
 .motion-reduced .vs-slump .tile,
@@ -6050,10 +6033,8 @@ input[type="text"].pf-name-input {
   gap: 16px;
   align-items: baseline;
 }
-.vs-pickrow + .vs-modenote {
-  min-height: 0;
-  max-width: 62ch;
-  margin: 6px 0 16px 64px;
+.vs-pickrow + .vs-pickrow {
+  margin-top: 14px;
 }
 .vs-start {
   display: flex;
@@ -6084,9 +6065,6 @@ input[type="text"].pf-name-input {
   .vs-pickrow {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
-  }
-  .vs-pickrow + .vs-modenote {
-    margin-left: 0;
   }
   .vs-or {
     margin-left: 0;
@@ -6253,35 +6231,138 @@ input[type="text"].pf-name-input {
   vertical-align: -5px;
 }
 
-/* a loss sat through: the fuse over the board burns in rose, the tiles go out from the last to the first
-   and stay out until the wait is over, then come back together */
-.vs-fuse.is-hold {
-  background: var(--ink-c);
-}
-.vs-board.vs-out .tile {
+/* a loss, sat through: the whole window, and nothing gets out of it until its time is up */
+.vs-loss {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding: clamp(24px, 6vw, 72px);
+  padding-bottom: clamp(28px, 5vw, 56px);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: default;
+  user-select: none;
+  outline: 0;
+  overflow: hidden;
   animation:
-    vs-slump 640ms var(--vs-d, 0ms) var(--ease-out) both,
-    vs-out 200ms calc(700ms + var(--vs-o, 0) * var(--vs-step, 100ms)) var(--ease-out) forwards;
+    vs-loss-in 140ms var(--ease-out) both,
+    vs-loss-slam 340ms 120ms var(--ease-out);
+  transition: opacity 200ms var(--ease-out);
 }
-.vs-board.vs-out.is-dark .tile {
-  animation: none;
-  opacity: 0.1;
+.vs-loss.is-leaving {
+  opacity: 0;
 }
-@keyframes vs-out {
-  to {
-    opacity: 0.1;
-  }
-}
-.vs-board.vs-relit .tile {
-  animation: vs-relit 200ms var(--ease-out) both;
-}
-@keyframes vs-relit {
+@keyframes vs-loss-in {
   from {
-    opacity: 0.1;
+    opacity: 0;
   }
 }
-.motion-reduced .vs-board.vs-out .tile,
-.motion-reduced .vs-board.vs-relit .tile {
+@keyframes vs-loss-slam {
+  0% {
+    translate: 0 -12px;
+  }
+  35% {
+    translate: 0 7px;
+  }
+  65% {
+    translate: 0 -3px;
+  }
+}
+.vs-loss-in {
+  align-self: center;
+  min-width: 0;
+}
+.vs-loss-word {
+  margin: 0;
+  font: italic 400 clamp(64px, 15vw, 200px) / 0.95 var(--display);
+  font-variation-settings:
+    "SOFT" 100,
+    "opsz" 144;
+  letter-spacing: -0.03em;
+  text-transform: lowercase;
+  color: var(--alert);
+}
+.vs-loss-lines {
+  display: grid;
+  gap: 10px;
+  margin-top: clamp(20px, 4vh, 44px);
+  max-width: 62ch;
+}
+.vs-loss-line {
+  margin: 0;
+  font-size: clamp(15px, 2.1vw, 20px);
+  line-height: 1.4;
+  color: var(--ink-2);
+  animation: vs-loss-line 200ms var(--at, 0ms) var(--ease-out) both;
+}
+.vs-loss-line:first-child {
+  color: var(--ink);
+}
+.vs-loss-taunt {
+  margin-top: 14px;
+  color: var(--alert);
+}
+@keyframes vs-loss-line {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+.vs-loss-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+.vs-loss-wait p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.vs-loss-wait .vs-loss-hint {
+  min-height: 1.5em;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.vs-loss-count {
+  font: 400 clamp(72px, 14vw, 168px) / 0.8 var(--figures);
+  color: var(--ink);
+}
+.vs-loss-count.vs-loss-tick {
+  animation: vs-loss-tick 200ms var(--ease-out);
+}
+@keyframes vs-loss-tick {
+  from {
+    opacity: 0.3;
+    translate: 0 -8px;
+  }
+}
+.vs-loss-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--alert);
+  transform-origin: 0 50%;
+}
+/* what breaks off the board and the ash fall over the screen, and the app's own window buttons stay in reach */
+.vs-held .vs-confetti {
+  z-index: 91;
+}
+.desktop.vs-held .winbtns {
+  position: relative;
+  z-index: 92;
+}
+.vs-loss.is-still,
+.motion-reduced .vs-loss {
+  animation: none;
+}
+.vs-loss.is-still .vs-loss-line,
+.motion-reduced .vs-loss-line,
+.motion-reduced .vs-loss-count {
   animation: none;
 }
 

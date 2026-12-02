@@ -3,6 +3,7 @@
 import { deepOf } from "./deep.js";
 import { fmtTime, rarity } from "./stats.js";
 import { planFor, splitsOf, legs, stageLine } from "./steps.js";
+import { solvePerf, soloRated } from "./solo-rating.js";
 
 const E = window.FifteenEngine;
 
@@ -75,6 +76,7 @@ const D = (get) => (s) => get(deepOf(s), s);
 export const METRICS = [
   { key: "time", label: "Time", short: "Time", get: (s) => s.duration, fmt: tm, better: "low", group: "Result" },
   { key: "moves", label: "Moves", short: "Moves", get: (s) => s.moveCount ?? deepOf(s).M, fmt: n0, better: "low", group: "Result" },
+  { key: "rating", label: "Solve rating", short: "Rating", get: (s) => (soloRated(s) ? solvePerf(s.N, s.duration, s.optimal) : null), fmt: n0, better: "high", group: "Result", note: "The rating of the 1v1 engine that would have tied this solve on the same board. It allows for an easy or a hard scramble where the shortest answer is known. Your solo rating moves toward it." },
   { key: "tps", label: "Tiles per second", short: "TPS", get: D((d) => d.tps), fmt: n2, better: "high", group: "Result" },
   { key: "msPerMove", label: "Time per move", short: "ms/move", get: D((d) => d.msPerMove), fmt: ms, better: "low", group: "Result" },
   { key: "diff", label: "Scramble length", short: "Scramble", get: difficulty, fmt: n0, better: null, group: "Scramble", note: "Shortest solution of the scramble. Higher is a harder scramble." },

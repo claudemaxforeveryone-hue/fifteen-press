@@ -19,6 +19,7 @@ import { gradeOne } from "../grader.js";
 import { deepOf, fmtMs } from "../deep.js";
 import { pulse } from "../motion.js";
 import { syncSoon } from "../sync.js";
+import { soloHistory, soloRated, signed } from "../solo-rating.js";
 import { Coach, COACH_TARGETS, COACH_LEVELS, coachAvailable } from "../coach.js";
 import { planFor, stageIndex, splitsOf, averageSplits, METHODS } from "../steps.js";
 
@@ -1183,6 +1184,17 @@ export class PlayView {
         ),
       );
     }
+    // once it is solved: what the solve was rated, and where that left the solo rating
+    const row = g.status === "solved" && g.solveId ? this.solo().byId.get(g.solveId) : null;
+    if (row)
+      parts.push(
+        h(
+          "a",
+          { class: "seed-rating tnum", href: "#profile", title: "This solve's rating, and your solo rating after it. It moves with every clean solve." },
+          `rated ${row.perf} · solo ${row.after}`,
+          row.delta == null ? null : [" ", h("b", { class: row.delta > 0 ? "is-up" : "" }, signed(row.delta))],
+        ),
+      );
     clear(this.seedLine).append(...parts);
   }
 
@@ -1266,6 +1278,7 @@ export class PlayView {
       pbMoves: solve.pbMoves,
       first: solve.first,
     });
+    this.renderSeedLine();
     if (g.split) {
       // exact splits now that the solve is whole
       const exact = splitsOf(solve, g.split.plan);
@@ -1352,7 +1365,36 @@ export class PlayView {
     const line = !solves.length
       ? `No ${N}×${N} solves yet. Space deals a scramble, and the clock starts on your first move.`
       : `${solves.length} solve${solves.length === 1 ? "" : "s"} on ${N}×${N}, ${todayCount || "none"} today.`;
-    return h("div", { class: "hello" }, h("h1", null, greeting()), h("p", null, line));
+    const solo = this.solo();
+    return h(
+      "div",
+      { class: "hello" },
+      h("h1", null, greeting()),
+      h("p", null, line, solo.rating != null ? [" ", h("a", { class: "hello-rating tnum", href: "#profile", title: `Solo rating: it moves with every clean solve, on any board. Peak ${solo.peak}.` }, `Solo rating ${solo.rating}.`)] : null),
+    );
+  }
+
+  // the solo rating over every clean solve of this profile, on every board
+  solo() {
+    return soloHistory(this.store.solves({ profileId: this.store.state.activeProfile, clean: true }));
+  }
+
+  // under the verdict: what this solve was worth, and where it left the rating
+  ratingLine(s) {
+    if (!soloRated(s)) return null;
+    const row = this.solo().byId.get(s.id);
+    if (!row) return null;
+    const moved = row.delta == null ? null : h("b", { class: "proof-move" + (row.delta > 0 ? " is-up" : row.delta < 0 ? " is-down" : "") }, signed(row.delta));
+    return h(
+      "p",
+      { class: "proof-rating tnum", title: "A solve's rating is the rating of the 1v1 engine that would have tied it. Your solo rating moves toward it with every clean solve." },
+      "This solve rated ",
+      h("b", null, row.perf),
+      ". Solo rating ",
+      h("b", null, row.after),
+      moved ? [" ", moved] : " to start with",
+      ".",
+    );
   }
 
   // Left of the board, held to the bottom: the best single, current against best for the averages,
@@ -1492,6 +1534,7 @@ export class PlayView {
         ),
       ),
       h("p", { class: "verdict" }, verdict),
+      this.ratingLine(s),
       h(
         "div",
         { class: "actions" },
