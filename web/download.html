@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b1122" />
+    <meta name="description" content="Download the newest Fifteen Press for Windows. One file, nothing to install." />
+    <title>Download Fifteen Press</title>
+    <link rel="icon" href="icon.png" type="image/png" />
+    <style>
+      @font-face {
+        font-family: "Maple Mono";
+        src: url(fonts/maple-mono-regular.woff2) format("woff2");
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Maple Mono";
+        src: url(fonts/maple-mono-semibold.woff2) format("woff2");
+        font-weight: 600;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Fraunces";
+        src: url(fonts/fraunces-italic.woff2) format("woff2");
+        font-style: italic;
+        font-weight: 300 600;
+        font-display: swap;
+      }
+      :root {
+        --paper: #0b1122;
+        --rule: #232e4d;
+        --ink: #e3e8fb;
+        --ink-3: #8a93b3;
+        --spot: #f4c58a;
+        --spot-ink: #0b1122;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        padding: 32px;
+        background: var(--paper);
+        color: var(--ink);
+        font: 400 14px/1.6 "Maple Mono", Consolas, monospace;
+      }
+      main {
+        width: min(520px, 100%);
+      }
+      .mark {
+        display: inline-grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--rule);
+        font-weight: 600;
+        font-size: 12px;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      h1 {
+        margin: 28px 0 8px;
+        font: italic 400 clamp(34px, 7vw, 48px) / 1.1 "Fraunces", Georgia, serif;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      p {
+        margin: 0;
+        max-width: 60ch;
+        color: var(--ink-3);
+      }
+      .get {
+        display: inline-block;
+        margin: 28px 0 12px;
+        padding: 12px 20px;
+        background: var(--spot);
+        border: 1px solid var(--spot);
+        color: var(--spot-ink);
+        font: 600 14px/1.2 "Maple Mono", Consolas, monospace;
+        text-transform: lowercase;
+        text-decoration: none;
+        transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+      }
+      .get:hover {
+        background: color-mix(in srgb, var(--spot) 80%, #fff);
+      }
+      .get:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 3px;
+      }
+      .what {
+        font-variant-numeric: tabular-nums;
+        text-transform: lowercase;
+      }
+      .rule {
+        margin: 28px 0 20px;
+        border: 0;
+        border-top: 1px solid var(--rule);
+      }
+      .notes {
+        display: grid;
+        gap: 10px;
+        font-size: 13px;
+      }
+      .notes b {
+        font-weight: 400;
+        color: var(--ink);
+      }
+      .notes a {
+        color: var(--ink);
+        text-decoration: none;
+        border-bottom: 1px solid var(--rule);
+      }
+      .notes a:hover {
+        border-bottom-color: var(--ink-3);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="mark" href="./" aria-label="Fifteen Press, play in the browser">15</a>
+      <h1>the newest Fifteen Press.</h1>
+      <p>One file for Windows 10 or 11. Double-click it, there is nothing to install.</p>
+      <a class="get" id="get" href="https://github.com/claudemaxforeveryone-hue/fifteen-press/releases/latest">Download for Windows</a>
+      <p class="what" id="what" role="status">Looking up the newest version…</p>
+      <hr class="rule" />
+      <div class="notes">
+        <p>Windows will say it "protected your PC", because the file is not signed. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+        <p>Already playing? Your solves stay where they are: the new file picks them up.</p>
+        <p>Or <a href="./">play in the browser</a>, with nothing to download. Older versions are on the <a href="https://github.com/claudemaxforeveryone-hue/fifteen-press/releases">releases page</a>.</p>
+      </div>
+    </main>
+    <script>
+      // The newest release and its exe, asked of GitHub when the page opens, so this page never needs editing.
+      // If the lookup fails, the button still goes to the newest release page.
+      (async () => {
+        const get = document.getElementById("get");
+        const what = document.getElementById("what");
+        try {
+          const res = await fetch("https://api.github.com/repos/claudemaxforeveryone-hue/fifteen-press/releases/latest", { headers: { Accept: "application/vnd.github+json" } });
+          if (!res.ok) throw new Error(String(res.status));
+          const rel = await res.json();
+          const exes = (rel.assets || []).filter((a) => /\.exe$/i.test(a.name) && /^https:\/\/github\.com\//.test(a.browser_download_url));
+          const exe = exes.find((a) => /portable/i.test(a.name)) || exes[0];
+          if (!exe) throw new Error("no exe");
+          get.href = exe.browser_download_url;
+          const version = String(rel.tag_name || "").replace(/^v/, "");
+          const when = rel.published_at ? new Date(rel.published_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+          what.textContent = [version && "Version " + version, Math.round(exe.size / 1048576) + " MB", when].filter(Boolean).join(" · ");
+          // a link that says "go" starts the download by itself: download.html?go
+          if (/[?&]go\b/.test(location.search)) location.href = exe.browser_download_url;
+        } catch (e) {
+          what.textContent = "The button opens the newest release. Pick the .exe file there.";
+        }
+      })();
+    </script>
+  </body>
+</html>

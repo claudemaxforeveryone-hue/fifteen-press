@@ -46,6 +46,11 @@ export function nearestBot(elo) {
   return pick;
 }
 
+/** How many moves the shortest answer to an ordinary scramble of this board takes. */
+export function typicalBest(N) {
+  return (TYPICAL[N] || TYPICAL[4]).best;
+}
+
 export function typicalMs(bot, N) {
   const t = TYPICAL[N] || TYPICAL[4];
   return ((bot.best ? t.best : t.staged) / (bot.tps * (SIZE_PACE[N] || 1))) * 1000;
@@ -240,15 +245,4 @@ export class LadderRun {
   delay(ms, elapsed) {
     this.runs[this.stage].delay(ms, elapsed - this.base);
   }
-}
-
-/* ---------- a relay partner ---------- */
-
-/** The moves a partner engine would play from here, to take its share of. */
-export function mateLine(bot, board, N) {
-  return line(bot, board, N, 900);
-}
-/** How long a partner takes over each move, in ms. */
-export function mateBeat(bot, N) {
-  return 1000 / (bot.tps * (SIZE_PACE[N] || 1));
 }

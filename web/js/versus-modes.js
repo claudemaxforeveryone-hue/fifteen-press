@@ -4,7 +4,7 @@
 //   opt   : no race at all. Fewest moves inside the time limit, measured against the true shortest solution
 const E = (typeof window !== "undefined" ? window : globalThis).FifteenEngine;
 
-export const MODE_NAMES = { race: "Race", grief: "Grief", opt: "Optimal", fog: "Fog", power: "Power-ups", ladder: "Ladder", relay: "Relay" };
+export const MODE_NAMES = { race: "Race", grief: "Grief", opt: "Optimal", fog: "Fog", power: "Power-ups", ladder: "Ladder", blitz: "Blitz", sab: "Sabotage", relay: "Relay" };
 export const MODE_NOTES = {
   race: "Same scramble, fastest solve takes the round.",
   grief: "A race with sabotage. You earn a charge every few seconds: spend it to freeze, ink, nail or shove the other board.",
@@ -12,12 +12,14 @@ export const MODE_NOTES = {
   fog: "A race in the dark. Only the tiles beside the gap show their numbers, so use the inspection to memorise what you can.",
   power: "A race where some tiles carry a bonus. Slide one home to set it off: freeze, ink, nail or shove the other board, or a shield for your own.",
   ladder: "One clock, a climb of boards: solve the smallest, then the next size up, and on to the top, back to back. First to finish the climb takes the round.",
-  relay: "Tag team. You share your board with an engine partner and swap every few moves. Read what it left you and carry on.",
+  blitz: "One clock, board after board. Solve one and the next is dealt at once. Whoever has solved the most when the time runs out takes the round.",
+  sab: "First you each scramble a board by hand, against a short clock. Then the boards change hands, and you race on the one that was made for you.",
 };
 
 /* ---------- grief ---------- */
 
-// ms is how long it lasts on the board it hits. key is the keyboard key that fires it.
+// ms is how long it lasted up to 5.11, whatever the board: a friend still on one of those is played by these
+// numbers. Since 5.12 a hit is sized by griefMs below. key is the keyboard key that fires it.
 export const GRIEFS = [
   { id: "freeze", name: "Freeze", key: "z", ms: 1600, note: "Their board locks solid" },
   { id: "ink", name: "Ink", key: "x", ms: 4000, note: "Ink floods their numbers" },
@@ -25,6 +27,45 @@ export const GRIEFS = [
   { id: "shove", name: "Shove", key: "v", ms: 0, note: "Knocks a few of their tiles out of line" },
 ];
 export const griefById = (id) => GRIEFS.find((g) => g.id === id) || null;
+
+/**
+ * What one hit is worth, in ms of the other side's time. It grows with the board, so a charge takes about the
+ * same bite out of a round whether the round lasts ten seconds or five minutes, and all four kinds are sized
+ * to cost this much to someone solving at an ordinary pace.
+ */
+export const griefWorth = (N) => 600 * (Math.max(3, Math.min(10, N | 0)) - 1);
+// how much of its time each kind really costs. A freeze costs all of it. Under ink a player keeps going from
+// memory (well, on a 3x3). A nail leaves the rest of the board free, which is nearly nothing on a 3x3 and
+// most of the board on a big one.
+const inkBite = (N) => (N <= 3 ? 0.48 : 0.62);
+const nailBite = (N) => (N <= 3 ? 0.8 : N <= 5 ? 0.5 : 0.4);
+const SHOVE_THINK = (N) => 400 + 100 * (Math.max(3, Math.min(10, N | 0)) - 3); // finding your place again
+const TYPICAL_TPS = 5;
+const round100 = (ms) => Math.round(ms / 100) * 100;
+
+/** How long a hit lasts on an N by N board. `even` false gives the flat numbers of 5.11 and before. */
+export function griefMs(id, N, even = true) {
+  const g = griefById(id);
+  if (!g) return 0;
+  if (!even) return g.ms;
+  const w = griefWorth(N);
+  if (id === "freeze") return w;
+  if (id === "ink") return round100(w / inkBite(N));
+  if (id === "nail") return round100(w / nailBite(N));
+  return 0; // a shove is over at once
+}
+
+/** What a hit costs a player moving at `tps`, in ms. The sizes above and the shove below are fitted to this. */
+export function griefCost(id, N, tps = TYPICAL_TPS, even = true) {
+  if (id === "freeze") return griefMs(id, N, even);
+  if (id === "ink") return griefMs(id, N, even) * inkBite(N);
+  if (id === "nail") return griefMs(id, N, even) * nailBite(N);
+  if (id === "shove") return (shoveCount(N, even) / tps) * 1000 + SHOVE_THINK(N);
+  return 0;
+}
+
+/** How long nothing else lands after a hit: while it lasts (a shove counts as its worth), and a moment more. */
+export const griefLock = (id, N, even = true) => (even && id === "shove" ? griefWorth(N) : griefMs(id, N, even)) + IMMUNE_MS;
 export const MAX_CHARGES = 3;
 export const IMMUNE_MS = 1200; // after a hit wears off, nothing lands for this long
 const CHARGE_S = [0, 0, 0, 3, 5, 8, 12, 16, 21, 27, 33]; // seconds per charge by board size, at the normal pace
@@ -120,7 +161,8 @@ export function shoveMoves(board, N, count, rnd = Math.random) {
   if (E.isSolved(b) && out.length) out.pop();
   return out;
 }
-export const shoveCount = (N) => Math.min(8, N + 1);
+/** How many moves a shove makes: enough that putting them back costs what any other hit costs. */
+export const shoveCount = (N, even = true) => (even ? Math.max(4, Math.round(2.5 * Math.max(3, Math.min(10, N | 0)) - 3.5)) : Math.min(8, N + 1));
 
 /** The tile a nail lands on when none was picked: one beside the gap, out of place if there is one. */
 export function nailTarget(board, N, rnd = Math.random) {
@@ -139,6 +181,20 @@ export function nailTarget(board, N, rnd = Math.random) {
  * Returns "host", "guest", "draw", or null while it is still open.
  */
 export function callRound(mode, a, b) {
+  if (mode === "blitz") {
+    // giving up hands it over at once. otherwise nobody is called until both clocks have stopped
+    if (a.status === "dnf" && b.status === "dnf") return "draw";
+    if (a.status === "dnf") return "guest";
+    if (b.status === "dnf") return "host";
+    if (a.status === "solving" || b.status === "solving") return null;
+    const ac = a.count | 0;
+    const bc = b.count | 0;
+    if (ac !== bc) return ac > bc ? "host" : "guest";
+    // the same number of boards: whoever was further into the next one
+    const af = a.frac | 0;
+    const bf = b.frac | 0;
+    return af > bf ? "host" : bf > af ? "guest" : "draw";
+  }
   if (mode === "opt") {
     // nobody is called until both have stopped: the clock ran out or they locked in
     if (a.status === "solving" || b.status === "solving") return null;
@@ -173,6 +229,21 @@ export function callRound(mode, a, b) {
 export function optStamp(locked, lockMs, foundMs, limitMs) {
   const at = (v) => Math.max(1, Math.round(v) || 0);
   return locked ? Math.min(at(lockMs), limitMs) : limitMs + at(foundMs);
+}
+
+/**
+ * The stamp the other side's optimal answer gets on this side. A peer that says whether it locked in (lk 1 or 0)
+ * is believed to within two seconds of when its answer got here. One that does not say is on a version from
+ * before the lock decided a tie, where the time it sends may be when it found the answer: its lock is timed by
+ * when the answer arrived, and nothing else. arrivedMs and foundMs are on this side's clock, from "go".
+ */
+export function optStampSeen(lk, saidMs, arrivedMs, foundMs, limitMs) {
+  const at = (v) => Math.max(1, Math.round(v) || 0);
+  const late = limitMs + Math.min(at(foundMs), limitMs);
+  if (lk === 0) return late;
+  const here = at(arrivedMs);
+  const v = lk === 1 ? Math.min(Math.max(at(saidMs), here - 2000), here) : here;
+  return v <= limitMs ? v : late;
 }
 
 /** Is a new solution better than the best so far? Shorter wins; the first of two equals stands. */
@@ -247,17 +318,51 @@ function shuffled(list, rnd) {
 /**
  * Which tiles carry a bonus this round, and which one. Worked out from the seed alone, so both boards
  * mark the same tiles. Only tiles that start away from home are picked: each one has to be earned.
- * Returns [{ tile, kind }].
+ * Returns [{ tile, kind, dist }], dist being how many moves of its own the tile is from home at the start.
+ *
+ * Since 5.12 the marks are dealt evenly through the solve: the rows that come home first are cut into as many
+ * stretches as there are bonuses, and one tile is marked in each. The last two rows come home together at the
+ * very end, when a bonus is no use to anyone, so they are only marked when nothing else is out of place.
+ * `even` false is the deal of 5.10 and 5.11 (any tiles at all), for a friend who still works it out that way.
  */
-export function powerTiles(seed, board, N) {
+export function powerTiles(seed, board, N, even = true) {
   const rnd = E.rngFromSeed(seed + "pw");
   const away = [];
   for (let cell = 0; cell < board.length; cell++) if (board[cell] && board[cell] !== cell + 1) away.push(board[cell]);
   away.sort((a, b) => a - b);
   const kinds = shuffled(POWERS, rnd);
-  return shuffled(away, rnd)
-    .slice(0, powerCount(N))
-    .map((tile, i) => ({ tile, kind: kinds[i % kinds.length] }));
+  const dist = (tile) => {
+    const at = board.indexOf(tile);
+    const home = tile - 1;
+    return Math.abs(Math.floor(at / N) - Math.floor(home / N)) + Math.abs((at % N) - (home % N));
+  };
+  const count = powerCount(N);
+  let picked;
+  if (!even) picked = shuffled(away, rnd).slice(0, count);
+  else {
+    const early = away.filter((t) => t <= N * (N - 2));
+    const late = shuffled(away.filter((t) => t > N * (N - 2)), rnd);
+    // too few out of place up top: the bottom rows make up the number
+    const pool = early.length >= count ? early : early.concat(late.slice(0, count - early.length)).sort((a, b) => a - b);
+    const n = Math.min(count, pool.length);
+    picked = [];
+    for (let i = 0; i < n; i++) {
+      const from = Math.floor((i * pool.length) / n);
+      const to = Math.floor(((i + 1) * pool.length) / n);
+      picked.push(pool[from + Math.floor(rnd() * (to - from))]);
+    }
+  }
+  return picked.map((tile, i) => ({ tile, kind: kinds[i % kinds.length], dist: dist(tile) }));
+}
+
+/**
+ * Can the other side have earned this bonus? Its last board shows the tile home, or, for a board that has
+ * moved on since, it has at least made the moves the tile needed. Nobody earns one without moving.
+ */
+export function powerEarned(p, board, moves) {
+  if (!p) return false;
+  if (Array.isArray(board) && board[p.tile - 1] === p.tile) return true;
+  return Number.isInteger(moves) && moves >= Math.max(1, p.dist | 0);
 }
 
 /** The marked tiles that have just come home and have not been collected yet. */
@@ -286,9 +391,116 @@ export function ladderProgress(stage, board, stages) {
   return Math.max(0, Math.min(1, (stage + part) / stages));
 }
 
-/* ---------- relay ---------- */
+/* ---------- the line ---------- */
 
-/** Whose hands the board is in after `moves` moves when it changes every `swap`: I always start. */
-export const relayTurn = (moves, swap) => (Math.floor(moves / swap) % 2 === 0 ? "me" : "mate");
-/** Moves left before the board changes hands. */
-export const relayLeft = (moves, swap) => swap - (moves % swap);
+/**
+ * The numbered messages from the other side, handed on in the order they were sent. Each one is sent again until it
+ * is confirmed, so a message can get here after the ones that followed it: those wait for it. Without this a hello
+ * that went missing in the first instant of a connection, and came again a moment later, landed on top of the round
+ * that had been started in between and wiped it for one side only.
+ */
+export class Inbox {
+  constructor(room = 64) {
+    this.next = 1; // the number that is acted on next
+    this.held = new Map(); // later ones, waiting for it
+    this.room = room;
+  }
+  /** Returns { ack, out }: whether to confirm this one to its sender, and the messages to act on now, in order. */
+  take(q, msg) {
+    if (!Number.isInteger(q) || q < 1) return { ack: false, out: [] };
+    if (q < this.next || this.held.has(q)) return { ack: true, out: [] }; // a repeat of one already here
+    if (q !== this.next) {
+      // no room to hold it: it is not confirmed, so it will come again
+      if (this.held.size >= this.room) return { ack: false, out: [] };
+      this.held.set(q, msg);
+      return { ack: true, out: [] };
+    }
+    const out = [msg];
+    this.next++;
+    while (this.held.has(this.next)) {
+      out.push(this.held.get(this.next));
+      this.held.delete(this.next);
+      this.next++;
+    }
+    return { ack: true, out };
+  }
+}
+
+/* ---------- blitz ---------- */
+
+/** How much of the board in hand was done when the clock stopped, in thousandths. It settles a tie on boards. */
+export function blitzFrac(board) {
+  const total = board ? board.length - 1 : 0;
+  return total > 0 ? Math.max(0, Math.min(999, Math.round((homeCount(board) / total) * 1000))) : 0;
+}
+
+/** The most boards anyone could get through in the time. A count over this did not come from an honest round. */
+export function blitzMost(N, limitMs) {
+  return Math.max(1, Math.floor(limitMs / (60 * N * N)));
+}
+
+/* ---------- sabotage ---------- */
+
+/** After the scrambling stops, this long to look at the board you were handed before the race starts. */
+export const SAB_GAP = 3000;
+
+/** Seconds each player gets to scramble a board for the other. */
+export function sabSecs(N) {
+  return N <= 3 ? 8 : N === 4 ? 12 : N === 5 ? 16 : 20;
+}
+
+/**
+ * The board a player races on: the one that was scrambled for them, as long as it is a board that can be solved
+ * and is not solved already. Anything else (nothing arrived, nobody touched it) is the round's own random scramble.
+ */
+export function sabBoard(board, N, seed) {
+  const ok = Array.isArray(board) && board.length === N * N && E.isSolvable(board, N) && !E.isSolved(board);
+  return ok ? board.slice() : E.scrambleFromSeed(seed, N);
+}
+
+/** An engine's scramble: a walk of the gap from the solved board that never steps straight back. */
+export function sabWalk(N, count, rnd = Math.random) {
+  const b = E.solvedBoard(N);
+  const out = [];
+  let prev = -1;
+  for (let i = 0; i < count; i++) {
+    const blank = b.indexOf(0);
+    const dirs = [0, 1, 2, 3].filter((x) => x !== E.INV[prev] && E.neighbor(blank, x, N) >= 0);
+    const dir = dirs[Math.floor(rnd() * dirs.length)];
+    E.applyMove(b, N, dir);
+    out.push(dir);
+    prev = dir;
+  }
+  return out;
+}
+
+/** A loss is sat through before the next round can be readied: this long, in ms, for a round and for a match. */
+export const LOSS_HOLD = { round: 7000, match: 12000 };
+/** The wait after a loss for the player with this name. The one called Joseph is let off. */
+// the last line of the loss screen. it is picked by the round's number, so it changes from loss to loss
+const TAUNTS = {
+  any: [
+    "Sit with it.",
+    "The board was solvable.",
+    "Nothing to press. Nowhere to go.",
+    "They were faster. That is all of it.",
+    "The clock is the only thing moving.",
+    "No rematch until the bar runs out.",
+    "It counts.",
+    "Take your time. You have to.",
+  ],
+  gaveUp: ["You let go of it.", "Nobody took it from you."],
+  blink: ["One move sooner would have done it.", "Close is still a loss."],
+  streak: ["It is becoming a habit.", "Same again."],
+  match: ["The whole match. Gone.", "Every round of it, for this."],
+  capped: ["The clock did not wait."],
+};
+export function lossTaunt(n, kind) {
+  const pool = (TAUNTS[kind] || []).concat(TAUNTS.any);
+  return pool[Math.abs(Math.floor(Number(n)) || 0) % pool.length];
+}
+
+export function lossHold(name, match) {
+  if (String(name == null ? "" : name).trim().toLowerCase() === "joseph") return 0;
+  return match ? LOSS_HOLD.match : LOSS_HOLD.round;
+}

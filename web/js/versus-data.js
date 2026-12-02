@@ -18,14 +18,16 @@ export const LEADS = [3, 5, 10, 15, 30]; // countdown seconds
 export const LEADS_V3 = [3, 5, 10, 15]; // all that 5.8.1 knows
 export const LEADS_OLD = [3, 5]; // all that 5.8.0 knows
 // 5.9: what kind of round it is, and the extras a room can switch on
-export const MODES = ["race", "grief", "opt", "fog", "power", "ladder", "relay"];
+export const MODES = ["race", "grief", "opt", "fog", "power", "ladder", "blitz", "sab"]; // 5.10 also had "relay", gone in 5.12
+export const MODES_V5 = ["race", "grief", "opt", "fog", "power", "ladder"]; // all that 5.10 and 5.11 know
 export const MODES_V4 = ["race", "grief", "opt"]; // all that 5.9 knows
 export const OPT_SIZES = [3, 4]; // the boards the solver knows the true shortest answer for
 export const HEADS = [0, 2, 5, 10, 20, 30]; // head start, seconds
 export const CAPS = [0, 30, 60, 120, 300, 600]; // a round ends for anyone still solving after this many seconds, 0 = never
 export const PACES = ["slow", "normal", "fast"]; // how quickly grief charges arrive
 export const LIMITS = [30, 60, 120, 180, 300]; // seconds to find the shortest solution in
-// 5.10: a ladder climbs from `from` to `top`, a board at a time; in a relay the board changes hands every `swap` moves, and `mate` is the engine partner
+// 5.10: a ladder climbs from `from` to `top`, a board at a time. swap and mate belonged to relay rounds, which 5.12 took
+// out: they are still carried so a room reads the same to a friend on 5.10 or 5.11
 export const LADDER_FROM = [3, 4, 5, 6, 7, 8, 9];
 export const LADDER_TOP = [4, 5, 6, 7, 8, 9, 10];
 export const SWAPS = [5, 10, 20];
@@ -124,6 +126,11 @@ export function v4Room(room) {
   return Object.assign({}, room, V5_OFF, { mode: MODES_V4.includes(room.mode) ? room.mode : "race" });
 }
 
+/** The same room, cut down to what a friend on 5.10 or 5.11 can play: no blitz, no sabotage. */
+export function v5Room(room) {
+  return Object.assign({}, room, { mode: MODES_V5.includes(room.mode) ? room.mode : "race" });
+}
+
 /** The board a round starts on: a ladder starts at the bottom of its climb. */
 export const firstBoard = (room) => (room.mode === "ladder" ? room.from : room.N);
 
@@ -149,7 +156,8 @@ export function load() {
         d.friends = raw.friends
           .filter((f) => f && isFriendCode(f.fc))
           .slice(0, MAX_FRIENDS)
-          .map((f) => ({ fc: f.fc, name: cleanName(f.name), elo: f.elo != null ? cleanElo(f.elo) : null, added: Number(f.added) || 0, told: !!f.told }));
+          // av: the friend's picture as two words. it is checked against the known set wherever it is drawn
+          .map((f) => ({ fc: f.fc, name: cleanName(f.name), elo: f.elo != null ? cleanElo(f.elo) : null, added: Number(f.added) || 0, told: !!f.told, av: f.av && typeof f.av === "object" ? { k: String(f.av.k).slice(0, 8), m: String(f.av.m || "").slice(0, 16), t: String(f.av.t || "").slice(0, 16) } : null }));
       if (raw.prefs) for (const k of Object.keys(d.prefs)) if (typeof raw.prefs[k] === "boolean") d.prefs[k] = raw.prefs[k];
       d.room = cleanRoom(raw.room, d.room);
       if ((raw.rev | 0) < 1) d.room.peek = true; // saved by 5.8.0, where hidden was only the default
@@ -220,7 +228,12 @@ export function recordRace(race) {
   else if (race.mode === "fog") row.md = "f";
   else if (race.mode === "power") row.md = "p";
   else if (race.mode === "ladder") row.md = "l"; // N is the top board of the climb
-  else if (race.mode === "relay") row.md = "y";
+  else if (race.mode === "sab") row.md = "s";
+  else if (race.mode === "blitz") {
+    // no times: m and om are the boards each of us solved
+    row.md = "b";
+    row.om = race.oppMoves | 0;
+  }
   else if (race.mode === "opt") {
     row.md = "o";
     row.om = race.oppMoves | 0;
@@ -340,7 +353,33 @@ export function rivals(rows) {
   return [...map.values()].sort((a, b) => b.last - a.last);
 }
 
-const MODE_OF = { g: "grief", o: "opt", f: "fog", p: "power", l: "ladder", y: "relay" };
+/**
+ * Rounds grouped into sittings: the same opponent with no break longer than `gap`. Newest first.
+ * Rows: { key, name, kind, sizes, n, w, l, d, first, last }
+ */
+export function sittings(rows, gap = 20 * 60000) {
+  const out = [];
+  let cur = null;
+  for (const x of rows) {
+    const key = x.k + ":" + (x.id || x.o);
+    const at = Number(x.t) || 0;
+    if (!cur || cur.key !== key || at - cur.last > gap) {
+      cur = { key, name: x.o, kind: x.k, sizes: [], n: 0, w: 0, l: 0, d: 0, first: at, last: at };
+      out.push(cur);
+    }
+    cur.n++;
+    cur.name = x.o;
+    cur.last = at;
+    if (x.r === "w") cur.w++;
+    else if (x.r === "l") cur.l++;
+    else cur.d++;
+    if (!cur.sizes.includes(x.N)) cur.sizes.push(x.N);
+  }
+  for (const s of out) s.sizes.sort((a, b) => a - b);
+  return out.reverse();
+}
+
+const MODE_OF = { g: "grief", o: "opt", f: "fog", p: "power", l: "ladder", y: "relay", b: "blitz", s: "sab" };
 export const modeOf = (row) => MODE_OF[row.md] || "race";
 
 /** Optimal rounds: how close to the shortest solution, on the rounds where it was known. */

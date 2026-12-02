@@ -10,7 +10,7 @@ import { METHODS } from "../steps.js";
 import { COACH_TARGETS, COACH_LEVELS } from "../coach.js";
 
 const E = window.FifteenEngine;
-const VERSION = "5.10.2";
+const VERSION = "5.12.0";
 
 /* The page shows the handful of choices most people make. Everything else sits behind a "more" line
    in the group it belongs to, so nothing is lost and nothing has to be read to get started. */
@@ -363,11 +363,29 @@ export class SettingsView {
       ),
     );
 
-    /* ---------- modes ---------- */
+    /* ---------- 1v1 ---------- */
+
+    const vs = this.ctx.app.views.versus;
+    if (vs) {
+      const pref = (key) => (on) => vs.setPref(key, on);
+      this.root.append(
+        group(
+          "1v1",
+          toggle("Race sounds", vs.prefs.sounds, pref("sounds"), "The countdown, a win, a loss, a friend arriving, a challenge."),
+          toggle("Animations", vs.prefs.fx, pref("fx"), "The card that opens a match, the win and loss moments, the match finale."),
+          toggle("Show me online to friends", vs.prefs.online, pref("online"), "People with your friend code can see you are here and challenge you."),
+        ),
+      );
+    }
+
+    /* ---------- modes: all of it behind one line, since Play's own menu switches them ---------- */
 
     this.root.append(
       group(
         "Modes",
+        more(
+          "modes-all",
+          "Speedrun, practice and coach",
         toggle(
           "Speedrun",
           s.speedMode,
@@ -430,6 +448,7 @@ export class SettingsView {
             "Runs quietly after each solve. It fills in the efficiency numbers.",
           ),
         ),
+        ),
       ),
     );
 
@@ -463,9 +482,10 @@ export class SettingsView {
               h("strong", null, me.name),
               h("small", null, `${accountLabel(me)} · ${mine} solve${mine === 1 ? "" : "s"}`),
             ),
+            h("a", { class: "btn", href: "#profile" }, "Open profile"),
             h(
               "button",
-              { class: "btn", type: "button", onclick: () => this.ctx.app.account() },
+              { class: "btn btn--ghost", type: "button", onclick: () => this.ctx.app.account() },
               me.handle ? "Manage account" : "Create account or sign in",
             ),
             this.store.profiles().length > 1 || me.handle

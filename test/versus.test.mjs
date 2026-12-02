@@ -48,6 +48,20 @@ test("an optimal round is only called once both have stopped, and goes to the sh
   assert.equal(M.optStamp(true, 0, 0, limit), 1, "never zero: a zero time reads as no answer");
   assert.equal(M.optStamp(true, 99999, 0, limit), limit);
   assert.equal(M.optStamp(false, 0, NaN, limit), limit + 1);
+  // the other side's answer, as seen from here
+  // an older version sends when it found the answer (5 s): that is ignored, the lock is when it got here (41 s)
+  assert.equal(M.optStampSeen(undefined, 5000, 41000, 5000, limit), 41000);
+  assert.equal(M.callRound("opt", player("done", M.optStamp(true, 40000, 30000, limit), 58), player("done", M.optStampSeen(undefined, 5000, 41000, 5000, limit), 58)), "host", "found first, locked second, on an old version: loses");
+  assert.equal(M.callRound("opt", player("done", M.optStamp(true, 40000, 30000, limit), 58), player("done", M.optStampSeen(undefined, 35000, 39000, 35000, limit), 58)), "guest", "an old version that locks first still wins");
+  // an old version the clock took: it arrives after the limit and stands behind every lock
+  assert.equal(M.optStampSeen(undefined, 5000, limit + 180, 5000, limit), limit + 5000);
+  // this version says whether it locked, and is believed to within two seconds of the arrival
+  assert.equal(M.optStampSeen(1, 40000, 40150, 9000, limit), 40000);
+  assert.equal(M.optStampSeen(1, 1, 40150, 9000, limit), 38150, "a lock claimed far earlier than it arrived is pulled up");
+  assert.equal(M.optStampSeen(1, 50000, 40150, 9000, limit), 40150, "and never later than it arrived");
+  assert.equal(M.optStampSeen(0, limit + 9000, limit + 200, 9000, limit), limit + 9000);
+  assert.equal(M.optStampSeen(0, 12, 20000, 9000, limit), limit + 9000, "no lock is no lock, whatever time comes with it");
+  assert.equal(M.optStampSeen(1, limit, limit + 90, 9000, limit), limit);
   assert.equal(M.callRound("opt", player("done", 5000, 58), player("done", 5000, 58)), "draw");
   assert.equal(M.callRound("opt", player("done", 20000, 90), player("dnf")), "host");
   assert.equal(M.callRound("opt", player("dnf"), player("dnf")), "draw");
@@ -94,6 +108,36 @@ test("a shove is a legal walk that never solves the board or steps straight back
     assert.ok(E.isSolvable(b, N));
     assert.ok(dirs.length <= M.shoveCount(N));
   }
+});
+
+test("every hit costs about the same, and the same share of a round on every board", () => {
+  const ids = M.GRIEFS.map((g) => g.id);
+  for (let N = 3; N <= 10; N++) {
+    const worth = M.griefWorth(N);
+    for (const id of ids) {
+      const cost = M.griefCost(id, N);
+      assert.ok(Math.abs(cost - worth) <= worth * 0.12, `${id} on ${N}x${N} costs ${Math.round(cost)}, a hit is worth ${worth}`);
+    }
+    const costs = ids.map((id) => M.griefCost(id, N));
+    assert.ok(Math.max(...costs) / Math.min(...costs) < 1.2, `${N}x${N}: ${costs.map(Math.round)}`);
+    if (N > 3) {
+      for (const id of ["freeze", "ink", "nail"]) assert.ok(M.griefMs(id, N) > M.griefMs(id, N - 1), `${id} lasts longer on a bigger board`);
+      assert.ok(M.shoveCount(N) > M.shoveCount(N - 1));
+    }
+    for (const id of ids) {
+      assert.ok(M.griefMs(id, N) <= 15000, "the sender shows a hit for at most fifteen seconds");
+      assert.ok(M.griefLock(id, N) >= M.griefWorth(N) + M.IMMUNE_MS, "nothing lands again before a hit has run its course");
+    }
+    // a charge takes about the same bite out of every board: between a sixth and a half of the wait for the next
+    const share = worth / M.chargeEvery(N, "normal");
+    assert.ok(share > 0.15 && share < 0.5, `${N}x${N}: ${share}`);
+  }
+  // 5.11 and before: flat, and it was not even. Kept for a friend who is still on one
+  assert.deepEqual(ids.map((id) => M.griefMs(id, 4, false)), [1600, 4000, 5000, 0]);
+  assert.deepEqual([3, 4, 5, 8, 10].map((N) => M.shoveCount(N, false)), [4, 5, 6, 8, 8]);
+  const old = ids.map((id) => M.griefCost(id, 4, 5, false));
+  assert.ok(Math.max(...old) / Math.min(...old) > 1.5, "the old numbers were lopsided: " + old.map(Math.round));
+  assert.equal(M.griefMs("nope", 4), 0);
 });
 
 test("a nail lands on a tile beside the gap", () => {
@@ -304,11 +348,65 @@ test("both boards mark the same bonus tiles, and every one has to be earned", ()
       assert.notEqual(board[p.tile - 1], p.tile, "a bonus tile never starts at home");
     }
     assert.deepEqual(M.powersHome(a, board, new Set()), [], "nothing to collect before a move is made");
+    for (const p of a) {
+      assert.ok(p.dist >= 1, "a marked tile starts away from home");
+      assert.equal(M.powerEarned(p, board, 0), false, "no bonus is believed before a move is made");
+      assert.equal(M.powerEarned(p, board, p.dist - 1), false, "nor with fewer moves than the tile needs");
+      assert.equal(M.powerEarned(p, board, p.dist), true, "enough moves, and a board that has since moved on, is believed");
+      assert.equal(M.powerEarned(p, null, "9"), false, "a move count that is not a number proves nothing");
+    }
     const solved = E.solvedBoard(N);
     assert.equal(M.powersHome(a, solved, new Set()).length, a.length);
+    assert.ok(a.every((p) => M.powerEarned(p, solved, 0)), "a board showing the tile home is proof by itself");
+    assert.equal(M.powerEarned(null, solved, 99), false);
+    // a loss is sat through, by everyone but one
+    assert.equal(M.lossHold("Ada", false), M.LOSS_HOLD.round);
+    assert.equal(M.lossHold("Ada", true), M.LOSS_HOLD.match);
+    assert.ok(M.LOSS_HOLD.round >= 5000 && M.LOSS_HOLD.match > M.LOSS_HOLD.round);
+    for (const name of ["Joseph", "joseph", "  JOSEPH "]) assert.equal(M.lossHold(name, true), 0, "Joseph is let off");
+    for (const name of ["Josephine", "Joseph 2", "", null, undefined]) assert.equal(M.lossHold(name, false), M.LOSS_HOLD.round);
     assert.equal(M.powersHome(a, solved, new Set([a[0].tile])).length, a.length - 1, "a bonus is collected once");
   }
   assert.notDeepEqual(M.powerTiles("one", E.scrambleFromSeed("one", 5), 5), M.powerTiles("two", E.scrambleFromSeed("one", 5), 5));
+});
+
+test("bonus tiles are dealt through the solve, one to a stretch, and never left for the last rows", () => {
+  const firstKind = new Map();
+  for (let i = 0; i < 400; i++) {
+    const N = 3 + (i % 8);
+    const seed = "deal" + i;
+    const board = E.scrambleFromSeed(seed, N);
+    const a = M.powerTiles(seed, board, N);
+    const top = N * (N - 2);
+    const early = [];
+    for (let t = 1; t <= top; t++) if (board[t - 1] !== t) early.push(t);
+    const tiles = a.map((p) => p.tile);
+    assert.deepEqual(tiles, tiles.slice().sort((x, y) => x - y), "in the order they come home");
+    assert.equal(new Set(tiles).size, tiles.length);
+    if (early.length >= M.powerCount(N)) {
+      assert.equal(a.length, M.powerCount(N));
+      assert.ok(tiles.every((t) => t <= top), `${N}x${N}: a bonus on the last rows (${tiles})`);
+      // one in each stretch of the tiles that are out of place
+      tiles.forEach((t, k) => {
+        const at = early.indexOf(t);
+        assert.ok(at >= Math.floor((k * early.length) / a.length) && at < Math.floor(((k + 1) * early.length) / a.length), `${N}x${N}: ${tiles} of ${early}`);
+      });
+    } else assert.ok(early.every((t) => tiles.includes(t)), "every tile out of place up top is marked first");
+    firstKind.set(a[0].kind, (firstKind.get(a[0].kind) || 0) + 1);
+  }
+  // no kind is always the early one
+  assert.equal(firstKind.size, M.POWERS.length);
+  for (const n of firstKind.values()) assert.ok(n > 400 / M.POWERS.length / 2, [...firstKind].join(" "));
+  // the deal of 5.10 and 5.11, which a friend on one of those still makes: it must not change
+  assert.deepEqual(M.powerTiles("pw7", E.scrambleFromSeed("pw7", 4), 4, false), [
+    { tile: 9, kind: "shield", dist: 2 },
+    { tile: 3, kind: "shove", dist: 3 },
+    { tile: 7, kind: "nail", dist: 1 },
+  ]);
+  assert.deepEqual(
+    M.powerTiles("snap", E.scrambleFromSeed("snap", 6), 6, false).map((p) => p.tile + p.kind),
+    ["3shove", "7nail", "16ink", "32shield", "5freeze"],
+  );
 });
 
 test("a ladder climbs from 3x3, each board on its own scramble", () => {
@@ -362,28 +460,16 @@ test("in fog an engine takes longer over the same moves", async () => {
   assert.ok(run.step(run.ms + 1).done && E.isSolved(run.board));
 });
 
-test("a relay changes hands every few moves, and I go first", () => {
-  assert.equal(M.relayTurn(0, 10), "me");
-  assert.equal(M.relayTurn(9, 10), "me");
-  assert.equal(M.relayTurn(10, 10), "mate");
-  assert.equal(M.relayTurn(19, 10), "mate");
-  assert.equal(M.relayTurn(20, 10), "me");
-  assert.equal(M.relayLeft(0, 5), 5);
-  assert.equal(M.relayLeft(4, 5), 1);
-  assert.equal(M.relayLeft(5, 5), 5);
-  assert.ok(B.mateBeat(B.BOTS[0], 4) > B.mateBeat(B.BOTS[5], 4));
-});
-
 test("room options for the new kinds, and what a friend on 5.9 is offered", () => {
   const r = D.cleanRoom({ mode: "ladder", from: 4, top: 8, swap: 20, mate: "nova" });
   assert.deepEqual([r.mode, r.from, r.top, r.swap, r.mate], ["ladder", 4, 8, 20, "nova"]);
   const bad = D.cleanRoom({ mode: "relay", from: 2, top: 11, swap: 7, mate: "<b>" });
-  assert.deepEqual([bad.mode, bad.from, bad.top, bad.swap, bad.mate], ["relay", 3, 5, 10, "lantern"]);
+  assert.deepEqual([bad.mode, bad.from, bad.top, bad.swap, bad.mate], ["race", 3, 5, 10, "lantern"], "relay is gone: a room that asks for it is a plain race");
   assert.deepEqual([D.cleanRoom({ from: 7, top: 5 }).from, D.cleanRoom({ from: 7, top: 5 }).top], [7, 8], "a climb goes up");
   assert.deepEqual([D.cleanRoom({ from: 9, top: 4 }).from, D.cleanRoom({ from: 9, top: 4 }).top], [9, 10]);
   assert.equal(D.firstBoard(D.cleanRoom({ mode: "ladder", N: 7, from: 4, top: 6 })), 4);
   assert.equal(D.firstBoard(D.cleanRoom({ mode: "fog", N: 7 })), 7);
-  for (const mode of ["fog", "power", "ladder", "relay"]) {
+  for (const mode of ["fog", "power", "ladder"]) {
     assert.ok(!D.rateable(D.cleanRoom({ mode })), mode + " is not rated");
     const v4 = D.v4Room(D.cleanRoom({ mode, N: 8, to: 12, cap: 60 }));
     assert.deepEqual([v4.mode, v4.N, v4.to, v4.cap], ["race", 8, 12, 60], "5.9 keeps its boards and extras, as a plain race");
@@ -394,9 +480,194 @@ test("room options for the new kinds, and what a friend on 5.9 is offered", () =
 
 test("the new kinds are logged apart and stay out of the solve times", () => {
   const n = D.load().log.length;
-  for (const mode of ["fog", "power", "ladder", "relay"]) D.recordRace({ kind: "engine", opp: "Moth", id: "moth", N: 5, result: "w", ms: 900, oppMs: 950, moves: 30, oppElo: 400, rated: false, mode });
+  for (const mode of ["fog", "power", "ladder"]) D.recordRace({ kind: "engine", opp: "Moth", id: "moth", N: 5, result: "w", ms: 900, oppMs: 950, moves: 30, oppElo: 400, rated: false, mode });
   const rows = D.load().log.slice(n);
-  assert.deepEqual(rows.map((x) => D.modeOf(x)), ["fog", "power", "ladder", "relay"]);
+  assert.deepEqual(rows.map((x) => D.modeOf(x)), ["fog", "power", "ladder"]);
   assert.equal(D.tally(rows).best, 0, "none of them is a plain solve time");
-  assert.equal(D.tally(rows).w, 4);
+  assert.equal(D.tally(rows).w, 3);
+  assert.equal(D.modeOf({ md: "y" }), "relay", "a relay round logged by 5.10 or 5.11 still reads as one");
+});
+
+test("rounds group into sittings by opponent and by the breaks between them", () => {
+  const min = 60000;
+  const row = (t, id, r, N = 4, k = "f") => ({ t, k, o: id, id, N, r });
+  const rows = [row(0, "AAA", "w"), row(2 * min, "AAA", "l", 3), row(4 * min, "AAA", "w"), row(5 * min, "BBB", "l"), row(6 * min, "AAA", "w"), row(60 * min, "AAA", "w", 5), row(61 * min, "moth", "d", 4, "e")];
+  const s = D.sittings(rows);
+  assert.deepEqual(s.map((x) => [x.name, x.w, x.l, x.d, x.sizes]), [["moth", 0, 0, 1, [4]], ["AAA", 1, 0, 0, [5]], ["AAA", 1, 0, 0, [4]], ["BBB", 0, 1, 0, [4]], ["AAA", 2, 1, 0, [3, 4]]], "newest first, a new opponent or a long break starts a new one");
+  assert.deepEqual(D.sittings([]), []);
+  assert.equal(D.sittings([{ k: "f", o: "X", N: 4, r: "w" }]).length, 1, "a row with no time still counts");
+});
+
+test("a picture is one of the known kinds, and a friend is only ever told a pattern or a letter", async () => {
+  const A = await import("../web/js/avatar.js");
+  assert.deepEqual(A.cleanAvatar(null), { k: "mono", t: "night" });
+  assert.deepEqual(A.cleanAvatar({ k: "mark", m: "snake", t: "rose" }), { k: "mark", m: "snake", t: "rose" });
+  for (const bad of [{ k: "mark", m: "__proto__", t: "rose" }, { k: "mark", m: "constructor" }, { k: "mark", m: 7 }, { k: "mark" }, "mark", 7, []])
+    assert.equal(A.cleanAvatar(bad).k, "mono", "an unknown pattern falls back to the letter: " + JSON.stringify(bad));
+  assert.equal(A.cleanAvatar({ k: "mono", t: "toString" }).t, "night", "an unknown colour falls back to the tile colour");
+  const photo = { k: "photo", src: "data:image/jpeg;base64,AAAA", t: "lamp" };
+  assert.deepEqual(A.cleanAvatar(photo), photo);
+  assert.equal(A.cleanAvatar(photo, { photos: false }).k, "mono", "a photo from the other side is never drawn");
+  for (const src of ["javascript:alert(1)", "https://example.com/a.png", "data:text/html;base64,AAAA", "data:image/svg+xml;base64,AAAA", 'data:image/png;base64,AA"onerror="x', "data:image/png;base64," + "A".repeat(200000)])
+    assert.equal(A.cleanAvatar({ k: "photo", src }).k, "mono", "not a small picture: " + src.slice(0, 40));
+  assert.deepEqual(A.publicAvatar(photo), { k: "mono", t: "lamp" }, "the photo stays here; its colour is all that is told");
+  assert.deepEqual(A.publicAvatar({ k: "mark", m: "ring", t: "line", src: "x" }), { k: "mark", m: "ring", t: "line" });
+  assert.equal(Object.keys(A.MARKS).length, 12);
+  assert.ok(Object.values(A.MARKS).every((m) => /^[01]{9}$/.test(m)), "every pattern is nine cells");
+  assert.equal(new Set(Object.values(A.MARKS)).size, 12, "no two patterns are the same");
+});
+
+
+test("the loss screen's last line changes from loss to loss and fits what happened", () => {
+  const seen = new Set();
+  for (let n = 0; n < 40; n++) {
+    const line = M.lossTaunt(n, "any");
+    assert.ok(typeof line === "string" && line.length > 3 && line.length < 60, line);
+    seen.add(line);
+  }
+  assert.ok(seen.size >= 6, "a pool, not one line");
+  assert.notEqual(M.lossTaunt(0, "match"), M.lossTaunt(0, "any"), "a lost match has lines of its own");
+  assert.equal(typeof M.lossTaunt(-3.7, "nonsense"), "string");
+  assert.equal(typeof M.lossTaunt(NaN), "string");
+});
+
+test("a solve's rating is the engine it would have tied, on any board", async () => {
+  const S = await import("../web/js/solo-rating.js");
+  for (const N of S.SOLO_SIZES) {
+    for (const bot of B.BOTS) assert.ok(Math.abs(S.solvePerf(N, B.typicalMs(bot, N)) - bot.elo) <= 1, `${bot.name} on ${N}: tying an engine is worth its rating`);
+    let last = Infinity;
+    for (let ms = 500; ms < 4000000; ms *= 1.3) {
+      const r = S.solvePerf(N, ms);
+      assert.ok(r <= last, "a slower solve is never rated higher");
+      assert.ok(r >= S.SOLO_FLOOR && r <= S.SOLO_CEIL);
+      last = r;
+    }
+  }
+  // the scramble counts where its shortest answer is known: an easy one is worth less, a hard one more, within limits
+  const even = S.solvePerf(3, 3000, 22);
+  assert.equal(even, S.solvePerf(3, 3000), "an ordinary scramble changes nothing");
+  assert.ok(S.solvePerf(3, 3000, 14) < even && S.solvePerf(3, 3000, 28) > even);
+  assert.equal(S.solvePerf(3, 3000, 4), S.solvePerf(3, 3000, 10), "the allowance is capped");
+  assert.equal(S.solvePerf(3, 3000, 0), even);
+  assert.equal(S.solvePerf(4, 1), S.SOLO_CEIL);
+  assert.equal(S.solvePerf(4, 1e12), S.SOLO_FLOOR);
+  for (const bad of [[2, 5000], [11, 5000], [4, 0], [4, -5], [4, NaN], [4, Infinity]]) assert.equal(S.solvePerf(...bad), null);
+});
+
+test("the solo rating moves with every clean solve and ignores the rest", async () => {
+  const S = await import("../web/js/solo-rating.js");
+  const solve = (id, ms, extra = {}) => ({ id, N: 4, duration: ms, moveCount: 80, date: Number(id.slice(1)) * 1000, mode: "random", ...extra });
+  assert.deepEqual(S.soloHistory([]), { rating: null, peak: null, n: 0, rows: [], byId: new Map() });
+  const lantern = B.typicalMs(B.botById("lantern"), 4);
+  const kiln = B.typicalMs(B.botById("kiln"), 4);
+  // the first solve sets it, and solving at the same pace keeps it there
+  let h = S.soloHistory([solve("s1", lantern), solve("s2", lantern), solve("s3", lantern)]);
+  assert.equal(h.rating, 1000);
+  assert.deepEqual(h.rows.map((r) => r.delta), [null, 0, 0]);
+  // faster solves pull it up, never by more than the cap, and it closes in on the new pace
+  const many = [solve("s1", lantern)];
+  for (let i = 2; i <= 120; i++) many.push(solve("s" + i, kiln));
+  h = S.soloHistory(many);
+  assert.ok(h.rows[1].delta > 0 && h.rows[1].delta <= 40, "an early solve moves it at most 40");
+  assert.ok(h.rows.slice(21).every((r) => r.delta >= 0 && r.delta <= 16), "a later one at most 16");
+  assert.ok(h.rating > 1380 && h.rating <= 1400, "it settles at the pace being solved at: " + h.rating);
+  assert.equal(h.peak, h.rating);
+  assert.equal(h.byId.get("s120").after, h.rating);
+  // a slow one after that costs something, and the peak stays
+  h = S.soloHistory([...many, solve("s121", lantern * 3)]);
+  assert.ok(h.rows[120].delta < 0 && h.rows[120].delta >= -16);
+  assert.ok(h.peak > h.rating);
+  // order is by date, not by where the solve sits in the list
+  assert.equal(S.soloHistory([...many].reverse()).rating, S.soloHistory(many).rating);
+  // hinted, modded, coached, practice, hand-built, instant and odd-sized solves do not count
+  const skip = [{ assisted: true }, { modded: true }, { coached: true }, { practice: true }, { mode: "custom" }, { duration: 150 }, { moveCount: 0 }, { N: 2 }, { N: 12 }];
+  h = S.soloHistory([solve("s1", lantern), ...skip.map((x, i) => solve("s" + (i + 2), 800, x))]);
+  assert.equal(h.n, 1);
+  assert.equal(h.rating, 1000);
+  assert.deepEqual([S.signed(6), S.signed(-12), S.signed(0)], ["+6", "-12", "+0"]);
+});
+
+test("a blitz goes to the most boards, then to whoever was further into the next", () => {
+  const p = (status, count = 0, frac = 0) => ({ status, count, frac, ms: 60000, moves: 0, passed: false });
+  assert.equal(M.callRound("blitz", p("solving", 3), p("done", 1)), null, "nobody is called while a clock is running");
+  assert.equal(M.callRound("blitz", p("done", 5), p("done", 3)), "host");
+  assert.equal(M.callRound("blitz", p("done", 3), p("done", 5)), "guest");
+  assert.equal(M.callRound("blitz", p("done", 4, 300), p("done", 4, 700)), "guest");
+  assert.equal(M.callRound("blitz", p("done", 4, 700), p("done", 4, 300)), "host");
+  assert.equal(M.callRound("blitz", p("done", 4, 500), p("done", 4, 500)), "draw");
+  assert.equal(M.callRound("blitz", p("dnf", 9), p("solving", 0)), "guest", "giving up hands it over at once");
+  assert.equal(M.callRound("blitz", p("done", 0), p("dnf", 9)), "host");
+  assert.equal(M.callRound("blitz", p("dnf"), p("dnf")), "draw");
+  assert.equal(M.callRound("blitz", { status: "done" }, { status: "done" }), "draw", "a side that sent no numbers has none");
+  assert.equal(M.blitzFrac(E.solvedBoard(4)), 999);
+  assert.equal(M.blitzFrac([0, 1, 2, 3, 4, 5, 6, 7, 8]), 0);
+  assert.equal(M.blitzFrac(null), 0);
+  assert.ok(M.blitzMost(3, 60000) >= 60 && M.blitzMost(3, 60000) < 200);
+  assert.ok(M.blitzMost(10, 30000) >= 1);
+});
+
+test("a sabotage board is played as handed over, unless it is no board at all", () => {
+  const seed = "sabtest";
+  const fallback = E.scrambleFromSeed(seed, 4);
+  const walk = M.sabWalk(4, 60, seeded("w"));
+  assert.equal(walk.length, 60);
+  const made = E.solvedBoard(4);
+  for (let i = 0; i < walk.length; i++) {
+    assert.ok(E.neighbor(made.indexOf(0), walk[i], 4) >= 0, "every step of the walk is a legal move");
+    if (i) assert.notEqual(walk[i], E.INV[walk[i - 1]], "and never straight back");
+    E.applyMove(made, 4, walk[i]);
+  }
+  assert.deepEqual(M.sabBoard(made, 4, seed), made, "a board made by hand is the board that is played");
+  assert.notEqual(M.sabBoard(made, 4, seed), made, "as a copy");
+  assert.deepEqual(M.sabBoard(E.solvedBoard(4), 4, seed), fallback, "one left solved is swapped for the round's scramble");
+  assert.deepEqual(M.sabBoard(null, 4, seed), fallback, "and so is one that never came");
+  const odd = made.slice();
+  const [a, b] = [odd.indexOf(1), odd.indexOf(2)];
+  [odd[a], odd[b]] = [odd[b], odd[a]];
+  assert.deepEqual(M.sabBoard(odd, 4, seed), fallback, "and one that cannot be solved");
+  assert.deepEqual(M.sabBoard(made.slice(0, 9), 4, seed), fallback, "and one of the wrong size");
+  assert.ok(M.sabSecs(3) < M.sabSecs(4) && M.sabSecs(4) < M.sabSecs(5) && M.sabSecs(9) === M.sabSecs(10));
+});
+
+test("the two new kinds are room options, and a friend on 5.11 gets a plain race instead", () => {
+  assert.deepEqual(D.MODES.slice(-2), ["blitz", "sab"]);
+  assert.equal(D.cleanRoom({ mode: "blitz", limit: 120 }).mode, "blitz");
+  assert.equal(D.cleanRoom({ mode: "blitz", limit: 120 }).limit, 120);
+  assert.equal(D.cleanRoom({ mode: "sab" }).mode, "sab");
+  for (const mode of D.MODES) {
+    const cut = D.v5Room(D.cleanRoom({ mode, N: 4 }));
+    assert.equal(cut.mode, D.MODES_V5.includes(mode) ? mode : "race");
+    assert.ok(M.MODE_NAMES[mode] && M.MODE_NOTES[mode], mode + " has a name and a line about it");
+    assert.ok(!D.rateable(D.cleanRoom({ mode })) || mode === "race", "only a plain race is rated");
+  }
+  D.clearStats();
+  D.recordRace({ kind: "friends", opp: "Ada", id: "", N: 4, result: "w", ms: 0, oppMs: 0, moves: 5, oppMoves: 3, rated: false, mode: "blitz" });
+  D.recordRace({ kind: "friends", opp: "Ada", id: "", N: 4, result: "l", ms: 9000, oppMs: 8000, moves: 70, rated: false, mode: "sab" });
+  const rows = D.load().log.slice(-2);
+  assert.deepEqual(rows.map((x) => D.modeOf(x)), ["blitz", "sab"]);
+  assert.deepEqual([rows[0].m, rows[0].om, rows[0].ms], [5, 3, 0], "a blitz is logged by boards");
+  assert.equal(D.tally(rows).best, 0, "neither is a plain solve time");
+});
+
+test("numbered messages are acted on in the order they were sent", () => {
+  const box = new M.Inbox();
+  assert.deepEqual(box.take(1, "hello"), { ack: true, out: ["hello"] });
+  assert.deepEqual(box.take(1, "hello"), { ack: true, out: [] }, "a repeat is confirmed again and dropped");
+  // the first message of a new line went missing: what followed it waits, then all of it comes out in order
+  const late = new M.Inbox();
+  assert.deepEqual(late.take(2, "ready"), { ack: true, out: [] });
+  assert.deepEqual(late.take(3, "start"), { ack: true, out: [] });
+  assert.deepEqual(late.take(3, "start"), { ack: true, out: [] });
+  assert.deepEqual(late.take(1, "hello"), { ack: true, out: ["hello", "ready", "start"] });
+  assert.deepEqual(late.take(4, "done"), { ack: true, out: ["done"] });
+  assert.deepEqual(late.take(2, "ready"), { ack: true, out: [] }, "and none of it twice");
+  // a gap further on
+  assert.deepEqual(late.take(6, "b"), { ack: true, out: [] });
+  assert.deepEqual(late.take(5, "a"), { ack: true, out: ["a", "b"] });
+  // numbers that are no numbers, and a flood of far-off ones
+  for (const bad of [0, -1, 1.5, "2", null, NaN]) assert.deepEqual(box.take(bad, "x"), { ack: false, out: [] });
+  const small = new M.Inbox(3);
+  for (let q = 10; q < 13; q++) assert.equal(small.take(q, q).ack, true);
+  assert.deepEqual(small.take(99, "x"), { ack: false, out: [] }, "no room: left unconfirmed, so it comes again");
+  assert.deepEqual(small.take(1, "first"), { ack: true, out: ["first"] }, "the one that is due always gets in");
 });

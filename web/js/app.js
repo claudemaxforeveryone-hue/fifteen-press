@@ -18,6 +18,9 @@ import { TrainView } from "./views/train.js";
 import { SolvesView } from "./views/solves.js";
 import { BlindView } from "./views/blind.js";
 import { VersusView } from "./views/versus.js";
+import { ProfileView } from "./views/profile.js";
+import { avatarEl } from "./avatar.js";
+import { cleanName } from "./versus-data.js";
 
 const app = {
   views: {},
@@ -38,8 +41,8 @@ function syncLook() {
   document.documentElement.classList.toggle("pic", s.backdrop !== false);
 }
 
-// The bar keeps five places in sight. The rest sit under "More", which takes the name of the page you are on
-// when it is one of its own.
+// The bar keeps three places in sight, the ones that get played. The rest sit under "More", which takes the
+// name of the page you are on when it is one of its own. Who is playing is at the far end and opens the profile.
 function initMore() {
   const more = document.querySelector(".drawer-more");
   if (!more) return;
@@ -98,14 +101,20 @@ function initWindow() {
 function renderChip() {
   const chip = document.querySelector(".player-chip");
   const p = store.profile();
-  chip.replaceChildren(
-    h(
-      "span",
-      { class: "initial" },
-      (p.name || "?").trim()[0]?.toUpperCase() || "?",
-    ),
-    h("span", { class: "name" }, p.name, h("small", null, accountLabel(p))),
-  );
+  chip.replaceChildren(avatarEl(p.avatar, p.name), h("span", { class: "name" }, p.name, h("small", null, accountLabel(p))));
+}
+
+// One name. 1v1 used to keep its own: a guest who typed one there and never named the player carries it over.
+function oneName() {
+  const p = store.profile();
+  if (!p || p.handle) return;
+  let typed = "";
+  try {
+    typed = cleanName(localStorage.getItem("fifteen.versus.name") || "");
+  } catch (e) {
+    /* no storage */
+  }
+  if (typed && typed !== p.name && /^Player \d+$/.test(p.name)) store.renameProfile(p.id, typed);
 }
 
 function route() {
@@ -120,6 +129,9 @@ function route() {
     if (a.dataset.view === target) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
+  const chip = document.querySelector(".player-chip");
+  if (target === "profile") chip.setAttribute("aria-current", "page");
+  else chip.removeAttribute("aria-current");
   syncMore();
   if (app.current && app.current !== app.views[target]) {
     app.current.hide && app.current.hide();
@@ -182,6 +194,7 @@ function showKeys() {
 function boot() {
   initWindow();
   syncLook();
+  oneName();
   renderChip();
   initMore();
   const ctx = { app, store, engine };
@@ -200,6 +213,8 @@ function boot() {
   app.views.solves = new SolvesView(document.getElementById("view-solves"), ctx);
   app.views.blind = new BlindView(document.getElementById("view-blind"), ctx);
   app.views.versus = new VersusView(document.getElementById("view-versus"), ctx);
+  app.views.versus.resumeHold(); // a loss that was being sat through when the app closed
+  app.views.profile = new ProfileView(document.getElementById("view-profile"), ctx);
   app.views.settings = new SettingsView(
     document.getElementById("view-settings"),
     ctx,
@@ -225,9 +240,6 @@ function boot() {
     if (store.settings.theme === "auto") syncLook();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
-  document
-    .querySelector(".player-chip")
-    .addEventListener("click", () => accountDialog());
   window
     .matchMedia("(prefers-reduced-motion: reduce)")
     .addEventListener("change", syncLook);
@@ -243,7 +255,7 @@ function boot() {
     const idx = "123456789".indexOf(e.key);
     if (idx >= 0) {
       e.preventDefault();
-      app.go(["play", "blind", "train", "solves", "stats", "proofs", "lab", "leaders", "settings"][idx]);
+      app.go(["play", "versus", "blind", "profile", "train", "solves", "stats", "proofs", "lab"][idx]);
       return;
     }
     if (app.current && app.current.onKey) app.current.onKey(e);

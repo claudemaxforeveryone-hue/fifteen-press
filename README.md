@@ -11,9 +11,10 @@ Nothing to download. This is the same game as the exe.
 
 ## Download
 
-1. Go to [Releases](../../releases/latest).
-2. Download `FifteenPress-portable-v5.10.2.exe`.
-3. Double-click it. There is nothing to install.
+**[Download the newest version](https://claudemaxforeveryone-hue.github.io/fifteen-press/download.html?go)**
+
+That link always gives the newest exe. Double-click it, there is nothing to
+install. Older versions are on the [Releases](../../releases) page.
 
 Windows 10 or 11, 64-bit.
 
@@ -27,39 +28,52 @@ run it. In that case use "Run from source" below.
 
 ## What is in it
 
+- **Profile**: your name and a picture (a pattern from the set in any of five colours,
+  your first letter, or a picture of your own that stays on your computer), your solo
+  rating, both 1v1 ratings, your best times by board and your recent matches. Friends see your name
+  and pattern in a room, never an uploaded photo.
 - **1v1**: play a friend live on the same scramble. One of you makes a room and sends
   the five letter code or the link, the other joins from the exe or the website. The
   board stays hidden through a countdown, you see each other's board move as you
-  solve, and the score carries from round to round. There are seven kinds of round:
+  solve, and the score carries from round to round. There are eight kinds of round:
   - **Race**: first to solve it wins.
   - **Grief**: a race with sabotage. You earn a charge every few seconds and spend it
     to freeze the other board, spill ink over it, nail one of its tiles down or shove
-    it a few moves off course.
+    it a few moves off course. The four are sized to cost about the same as each other, and
+    more on a bigger board, so a charge takes the same bite out of any round.
   - **Optimal**: no speed needed. Find the shortest solution you can before the time
     runs out, with free undo, and see how close you both got to the true shortest.
   - **Fog**: a race where only the tiles next to the gap show their numbers.
   - **Power-ups**: a race with bonus tiles on the board. Bring one home to earn a
-    freeze, ink, a nail, a shove or a shield that blocks the next one sent at you.
+    freeze, ink, a nail, a shove or a shield that blocks the next one sent at you. The
+    bonus tiles are spread through the solve, never left for the last rows.
   - **Ladder**: a climb through board sizes on one clock, from any size up to any
     larger one (3x3 to 5x5, 4x4 to 8x8 and so on).
-  - **Relay**: you and an engine partner take turns on your board, swapping every
-    few moves, against the other pair.
+  - **Blitz**: one clock, board after board. Whoever has solved the most when the
+    time runs out takes the round.
+  - **Sabotage**: first you each scramble a board by hand against a short clock, then
+    the boards change hands and you race on the one that was made for you.
 
   Whoever makes the room picks the kind of round, the board (3x3 up to 10x10), a
   match length (single rounds or first to anything up to 50), the countdown, and
   extras: a head start for either side, a time limit, hidden numbers, how fast
   charges arrive, and whether the rounds are rated. Only a plain race on level terms
   changes ratings. One round from the match the board says so, and a match ends on
-  a full-window finale. A friend on an older version can join: the room falls back to
-  what their version knows (race, grief and optimal on 5.9, a plain race on 3x3 to
-  5x5 on 5.8) until they update.
+  a full-window finale. A loss is sat through: for seven seconds after a lost round
+  (twelve after a lost match) the whole window is the loss, nothing under it can be
+  reached, and closing or reloading only brings it back for the time that was left.
+  A friend on an older version can join: the room falls back to what their version
+  knows (no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
+  race on 3x3 to 5x5 on 5.8) until they update.
 - **Friends**: every device has a friend code. Swap codes or friend links once, and
   after that you see who is online and challenge them with one press.
 - **Engines**: eleven engine opponents from 400 to 2500, always there and offline, for
   when nobody is around.
 - **Ratings and stats**: an Elo rating against friends and a separate one against
   engines, plus win rate, streaks, times by board size, head to head and the latest
-  rounds.
+  rounds. Solving alone has a rating too: every clean solve is rated as the engine
+  it would have tied on that board, and your solo rating moves toward it with each
+  one.
 - **Play**: timed solves on several board sizes, keyboard or mouse, a dozen themes.
 - **Practice and coach**: a practice mode where a coach shows the best next move.
 - **Train**: short drills for the parts of a solve.
@@ -92,7 +106,7 @@ your own device.
 Friends work the same way. While the app is open, and once you have opened 1v1 or
 saved a friend, it listens on the PeerJS server under your friend code so friends can
 see you are online and challenge you. Anyone who has your friend code can see your
-name, your rating and whether you are online. Turn this off under 1v1, Options
+name, your rating and whether you are online. Turn this off in Settings, under 1v1
 ("Show me online to friends"). Room codes and engines keep working.
 
 ## Run from source
