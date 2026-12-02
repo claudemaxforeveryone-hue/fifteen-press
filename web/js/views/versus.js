@@ -2840,7 +2840,8 @@ export class VersusView {
 
   // take every trace of a round's extras off the two boards. keep = leave the numbers as the round left them
   clearRoundFx(keep) {
-    if (!this.boardWrap) return;
+    // back in the lobby the boards of the last room are gone, though their wrappers are still remembered
+    if (!this.boardWrap || !this.view || !this.oppView) return;
     if (this.fuseEl) this.fuseEl.hidden = true;
     for (const wrap of [this.boardWrap, this.oppWrap]) {
       wrap.classList.remove("is-frozen", "is-inked", "is-held", "vs-shoved", "is-fog", "is-rolling", "is-mate", "is-shielded", "is-lost", "vs-cheer", "vs-slump");
