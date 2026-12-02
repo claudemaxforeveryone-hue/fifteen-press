@@ -4,11 +4,15 @@
 //   opt   : no race at all. Fewest moves inside the time limit, measured against the true shortest solution
 const E = (typeof window !== "undefined" ? window : globalThis).FifteenEngine;
 
-export const MODE_NAMES = { race: "Race", grief: "Grief", opt: "Optimal" };
+export const MODE_NAMES = { race: "Race", grief: "Grief", opt: "Optimal", fog: "Fog", power: "Power-ups", ladder: "Ladder", relay: "Relay" };
 export const MODE_NOTES = {
   race: "Same scramble, fastest solve takes the round.",
   grief: "A race with sabotage. You earn a charge every few seconds: spend it to freeze, ink, nail or shove the other board.",
   opt: "No speed needed. Find the shortest solution you can before the time runs out. Undo and reset are free, fewest moves wins.",
+  fog: "A race in the dark. Only the tiles beside the gap show their numbers, so use the inspection to memorise what you can.",
+  power: "A race where some tiles carry a bonus. Slide one home to set it off: freeze, ink, nail or shove the other board, or a shield for your own.",
+  ladder: "One clock, a climb of boards: solve the smallest, then the next size up, and on to the top, back to back. First to finish the climb takes the round.",
+  relay: "Tag team. You share your board with an engine partner and swap every few moves. Read what it left you and carry on.",
 };
 
 /* ---------- grief ---------- */
@@ -200,3 +204,81 @@ export function homeCount(board) {
   for (let i = 0; i < board.length; i++) if (board[i] && board[i] === i + 1) n++;
   return n;
 }
+
+/* ---------- fog ---------- */
+
+/** The tiles whose numbers show in fog: the ones beside the gap. */
+export function nearGap(board, N) {
+  const blank = board.indexOf(0);
+  const out = [];
+  for (let d = 0; d < 4; d++) {
+    const n = E.neighbor(blank, d, N);
+    if (n >= 0) out.push(board[n]);
+  }
+  return out;
+}
+
+/* ---------- power-ups ---------- */
+
+// what a marked tile can carry. The first four land on the other board (they are the griefs); a shield stays home.
+export const POWERS = ["freeze", "ink", "nail", "shove", "shield"];
+export const POWER_NAMES = { freeze: "Freeze", ink: "Ink", nail: "Nail", shove: "Shove", shield: "Shield" };
+export const powerCount = (N) => Math.min(6, N - 1);
+
+function shuffled(list, rnd) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/**
+ * Which tiles carry a bonus this round, and which one. Worked out from the seed alone, so both boards
+ * mark the same tiles. Only tiles that start away from home are picked: each one has to be earned.
+ * Returns [{ tile, kind }].
+ */
+export function powerTiles(seed, board, N) {
+  const rnd = E.rngFromSeed(seed + "pw");
+  const away = [];
+  for (let cell = 0; cell < board.length; cell++) if (board[cell] && board[cell] !== cell + 1) away.push(board[cell]);
+  away.sort((a, b) => a - b);
+  const kinds = shuffled(POWERS, rnd);
+  return shuffled(away, rnd)
+    .slice(0, powerCount(N))
+    .map((tile, i) => ({ tile, kind: kinds[i % kinds.length] }));
+}
+
+/** The marked tiles that have just come home and have not been collected yet. */
+export function powersHome(tiles, board, taken) {
+  return tiles.filter((p) => !taken.has(p.tile) && board[p.tile - 1] === p.tile);
+}
+
+/* ---------- ladder ---------- */
+
+/** The boards of a climb, in order. */
+export function ladderSizes(from, top) {
+  const lo = Math.max(3, Math.min(10, from | 0));
+  const out = [];
+  for (let n = lo; n <= Math.max(lo, Math.min(10, top | 0)); n++) out.push(n);
+  return out;
+}
+
+/** The scramble seed of one step of the climb: the first is the round's own. */
+export const stageSeed = (seed, i) => (i ? `${seed}x${i}` : seed);
+
+/** How far up the climb a player is, 0 to 1: whole boards done plus the share of the one in hand. */
+export function ladderProgress(stage, board, stages) {
+  if (!stages) return 0;
+  const total = board ? board.length - 1 : 0;
+  const part = total ? homeCount(board) / total : 0;
+  return Math.max(0, Math.min(1, (stage + part) / stages));
+}
+
+/* ---------- relay ---------- */
+
+/** Whose hands the board is in after `moves` moves when it changes every `swap`: I always start. */
+export const relayTurn = (moves, swap) => (Math.floor(moves / swap) % 2 === 0 ? "me" : "mate");
+/** Moves left before the board changes hands. */
+export const relayLeft = (moves, swap) => swap - (moves % swap);

@@ -61,6 +61,7 @@ export function toneOf(kind) {
   if (kind === "freeze") return "#a9dcff";
   if (kind === "ink") return token("--ink-c", "#eaa7bd");
   if (kind === "nail") return token("--alert", "#ff8a8a");
+  if (kind === "shield") return "#b9f0d0";
   return token("--spot", "#f4c58a");
 }
 
@@ -368,4 +369,172 @@ export function countTo(el, from, to, ms = 700) {
     if (k < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
+}
+
+/* ---------- 5.10: the big moments. A round won, a round lost, match point, the match itself ---------- */
+
+/** Two cannons of paper from the foot of an element, firing in over it: a round won. */
+export function cannons(anchor, { big = false } = {}) {
+  if (motion.reduced || !anchor || !anchor.isConnected) return;
+  const box = anchor.getBoundingClientRect();
+  const colors = inks();
+  const each = big ? 90 : 46;
+  const bits = [];
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < each; i++) {
+      // aimed up and inwards, fanned out
+      const ang = -Math.PI / 2 - side * 0.5 + (Math.random() - 0.5) * 0.9;
+      const v = (big ? 900 : 700) * (0.45 + Math.random() * 0.55);
+      bits.push({
+        x: side < 0 ? box.left : box.right,
+        y: box.bottom,
+        vx: Math.cos(ang) * v,
+        vy: Math.sin(ang) * v,
+        w: 5 + Math.random() * 6,
+        h: 3 + Math.random() * 7,
+        spin: (Math.random() - 0.5) * 12,
+        a: Math.random() * Math.PI,
+        flip: 2 + Math.random() * 5,
+        color: colors[i % colors.length],
+        delay: Math.random() * (big ? 260 : 120),
+        gravity: 1000,
+        drag: 1.1,
+        life: big ? 3200 : 2200,
+        fade: 500,
+      });
+    }
+  }
+  addBits(bits);
+}
+
+/** A few grey flecks let go from the top of an element and drifting down: a round that got away. */
+export function ash(anchor, { count = 26 } = {}) {
+  if (motion.reduced || !anchor || !anchor.isConnected) return;
+  const box = anchor.getBoundingClientRect();
+  const colors = [token("--ink-3", "#8c96b4"), token("--faint", "#5d6888"), token("--rule", "#232e4d")];
+  const bits = [];
+  for (let i = 0; i < count; i++) {
+    bits.push({
+      x: box.left + Math.random() * box.width,
+      y: box.top + Math.random() * box.height * 0.3,
+      vx: (Math.random() - 0.5) * 50,
+      vy: 20 + Math.random() * 60,
+      w: 2 + Math.random() * 4,
+      h: 2 + Math.random() * 4,
+      spin: (Math.random() - 0.5) * 3,
+      a: Math.random() * Math.PI,
+      flip: 1 + Math.random() * 2,
+      color: colors[i % colors.length],
+      delay: Math.random() * 500,
+      gravity: 90,
+      drag: 0.4,
+      life: 1900 + Math.random() * 700,
+      fade: 700,
+    });
+  }
+  addBits(bits);
+}
+
+/** A long show of fireworks: bursts walking across the room for a few seconds. A match won. */
+export function finaleSky(anchor, ms = 3600) {
+  if (motion.reduced || !anchor || !anchor.isConnected) return;
+  const colors = inks();
+  const W = window.innerWidth,
+    H = window.innerHeight;
+  const bits = [];
+  const shots = Math.round(ms / 330);
+  for (let k = 0; k < shots; k++) {
+    const x = W * (0.1 + Math.random() * 0.8);
+    const y = H * (0.12 + Math.random() * 0.4);
+    bits.push(...sparkBurst(x, y, { colors: [colors[k % 3], colors[(k + 1) % 3]], delay: 200 + k * 330 + Math.random() * 120, speed: 300 + Math.random() * 220, count: 40 + Math.floor(Math.random() * 20) }));
+  }
+  addBits(bits);
+}
+
+/** Runs a time up from nothing to where it ended, so the number is felt as well as read. fmt turns ms into text. */
+export function timeRoll(el, to, fmt, ms = 620) {
+  if (motion.reduced || !(to > 0)) {
+    el.textContent = fmt(to);
+    return;
+  }
+  const t0 = performance.now();
+  const step = (now) => {
+    if (!el.isConnected) return;
+    const k = Math.min(1, (now - t0) / ms);
+    el.textContent = fmt(to * (1 - (1 - k) ** 3));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/**
+ * Match point, said across the top of the board as the countdown starts. who: "me", "opp" or "both".
+ * It never takes a click and goes by itself.
+ */
+export function matchPoint(host, { who, name }) {
+  if (!host || !host.isConnected || motion.reduced) return;
+  for (const old of host.querySelectorAll(".vs-mp")) old.remove();
+  const el = h("div", { class: "vs-mp", "aria-hidden": "true", "data-who": who }, h("b", null, "match point"), h("small", null, who === "both" ? "next round takes it" : who === "me" ? "one more and it is yours" : `${name} needs one more`));
+  host.appendChild(el);
+  setTimeout(() => el.classList.add("is-leaving"), 1700);
+  setTimeout(() => el.remove(), 2050);
+}
+
+/**
+ * The end of a match, over the whole window: the word, the score counting up, every round as a pip, the rating.
+ * It takes one click (or the next key the room handles) to go, and goes by itself after a while.
+ * opts: { won, me, opp, score: { me, opp }, rounds: ["w"|"l"|"d"], target, rating, onPip(won, i) }
+ * Returns a function that removes it.
+ */
+export function finale(opts) {
+  for (const old of document.querySelectorAll(".vs-finale")) old.remove();
+  if (motion.reduced) return () => {};
+  const { won, me, opp, score, rounds = [], target, rating, onPip } = opts;
+  const word = h("div", { class: "vs-finale-word" });
+  letters(word, won ? "match won" : "match lost");
+  const mine = h("b", null, "0");
+  const theirs = h("b", null, "0");
+  const shown = rounds.slice(-40);
+  const gap = Math.max(26, Math.min(95, 1500 / Math.max(1, shown.length)));
+  const pips = shown.map((x, i) => {
+    const p = h("i", { class: x === "w" ? "is-w" : x === "l" ? "is-l" : "is-d" });
+    p.style.setProperty("--i", i);
+    p.style.setProperty("--gap", gap + "ms");
+    return p;
+  });
+  const el = h(
+    "div",
+    { class: "vs-finale", "data-tone": won ? "good" : "bad", role: "status", "aria-label": `${won ? "Match won" : "Match lost"}, ${score.me} to ${score.opp}` },
+    h(
+      "div",
+      { class: "vs-finale-in", "aria-hidden": "true" },
+      target ? h("div", { class: "label vs-finale-kicker" }, `first to ${target}`) : null,
+      word,
+      h("div", { class: "vs-finale-score tnum" }, h("span", { class: "vs-finale-name" }, me), mine, h("i", null, ":"), theirs, h("span", { class: "vs-finale-name" }, opp)),
+      h("div", { class: "vs-finale-pips" }, pips),
+      rating != null ? h("div", { class: "vs-finale-elo tnum" }, "rating ", h("b", null, rating)) : null,
+      h("div", { class: "label vs-finale-hint" }, "click, or space for a new match"),
+    ),
+  );
+  document.body.appendChild(el);
+  const timers = [];
+  let gone = false;
+  const close = () => {
+    if (gone) return;
+    gone = true;
+    timers.forEach(clearTimeout);
+    el.classList.add("is-leaving");
+    setTimeout(() => el.remove(), 260);
+  };
+  el.addEventListener("click", close);
+  // the score counts up once the word is set, then the rounds tick by
+  timers.push(
+    setTimeout(() => {
+      countTo(mine, 0, score.me, 500);
+      countTo(theirs, 0, score.opp, 500);
+    }, 620),
+  );
+  shown.forEach((x, i) => timers.push(setTimeout(() => onPip && onPip(x === "w", i), 1050 + i * gap)));
+  timers.push(setTimeout(close, (won ? 6200 : 4600) + shown.length * gap));
+  return close;
 }

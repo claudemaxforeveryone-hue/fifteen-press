@@ -258,3 +258,130 @@ test("a shortest length from the other side has to be possible", () => {
     assert.ok(M.plausibleOptimal(E.distance3(board), 3, E.heuristic(board, 3), null));
   }
 });
+
+/* ---------- 5.10: fog, power-ups, ladder, relay ---------- */
+
+test("in fog only the tiles beside the gap show", () => {
+  //  1 2 3
+  //  4 _ 5
+  //  6 7 8
+  assert.deepEqual(M.nearGap([1, 2, 3, 4, 0, 5, 6, 7, 8], 3).sort(), [2, 4, 5, 7]);
+  // a corner gap has two neighbours
+  assert.deepEqual(M.nearGap(E.solvedBoard(4), 4).sort((a, b) => a - b), [12, 15]);
+  for (let i = 0; i < 50; i++) {
+    const N = 3 + (i % 5);
+    const near = M.nearGap(E.scrambleFromSeed("fog" + i, N), N);
+    assert.ok(near.length >= 2 && near.length <= 4 && !near.includes(0));
+  }
+});
+
+test("both boards mark the same bonus tiles, and every one has to be earned", () => {
+  for (let i = 0; i < 80; i++) {
+    const N = 3 + (i % 6);
+    const seed = "pw" + i;
+    const board = E.scrambleFromSeed(seed, N);
+    const a = M.powerTiles(seed, board, N);
+    assert.deepEqual(a, M.powerTiles(seed, board.slice(), N), "the same seed gives the same tiles");
+    assert.ok(a.length <= M.powerCount(N) && a.length >= 1);
+    assert.equal(new Set(a.map((p) => p.tile)).size, a.length, "a tile carries one bonus");
+    for (const p of a) {
+      assert.ok(M.POWERS.includes(p.kind));
+      assert.notEqual(board[p.tile - 1], p.tile, "a bonus tile never starts at home");
+    }
+    assert.deepEqual(M.powersHome(a, board, new Set()), [], "nothing to collect before a move is made");
+    const solved = E.solvedBoard(N);
+    assert.equal(M.powersHome(a, solved, new Set()).length, a.length);
+    assert.equal(M.powersHome(a, solved, new Set([a[0].tile])).length, a.length - 1, "a bonus is collected once");
+  }
+  assert.notDeepEqual(M.powerTiles("one", E.scrambleFromSeed("one", 5), 5), M.powerTiles("two", E.scrambleFromSeed("one", 5), 5));
+});
+
+test("a ladder climbs from 3x3, each board on its own scramble", () => {
+  assert.deepEqual(M.ladderSizes(3, 5), [3, 4, 5]);
+  assert.deepEqual(M.ladderSizes(4, 8), [4, 5, 6, 7, 8]);
+  assert.deepEqual(M.ladderSizes(3, 9).length, 7);
+  assert.deepEqual(M.ladderSizes(6, 2), [6]);
+  assert.deepEqual(M.ladderSizes(1, 99), [3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(M.stageSeed("abc", 0), "abc");
+  assert.notEqual(M.stageSeed("abc", 1), M.stageSeed("abc", 2));
+  assert.equal(M.ladderProgress(0, E.scrambleFromSeed("zz", 3), 3) < 1 / 3, true);
+  assert.equal(M.ladderProgress(1, E.solvedBoard(4), 3), 2 / 3);
+  assert.equal(M.ladderProgress(2, E.solvedBoard(5), 3), 1);
+  assert.equal(M.ladderProgress(0, null, 3), 0);
+});
+
+test("an engine's climb plays every board in turn on one clock and ends solved", async () => {
+  const sizes = M.ladderSizes(3, 5);
+  const seeds = sizes.map((_, i) => M.stageSeed("climb", i));
+  const plans = await B.planLadder(B.BOTS[4], seeds, sizes, 600, seeded("climb"));
+  const boards = sizes.map((n, i) => E.scrambleFromSeed(seeds[i], n));
+  const run = new B.LadderRun(plans, boards, sizes, 300);
+  const total = run.ms;
+  assert.equal(total, Math.round(plans.reduce((t, p) => t + p.ms, 0) + 600));
+  let last = { stage: 0, moves: 0 };
+  let seen = new Set();
+  for (let t = 0; t <= total + 50; t += 40) {
+    const s = run.step(t);
+    assert.ok(s.stage >= last.stage && s.moves >= last.moves, "the climb never goes backwards");
+    assert.equal(run.board.length, run.N * run.N);
+    seen.add(run.N);
+    last = s;
+    if (s.done) break;
+  }
+  assert.ok(last.done);
+  assert.deepEqual([...seen], [3, 4, 5]);
+  assert.ok(E.isSolved(run.board));
+  assert.equal(last.moves, plans.reduce((t, p) => t + p.moves.length, 0));
+  // held up on the first board, the finish moves by exactly that much
+  const held = new B.LadderRun(plans, boards, sizes, 300);
+  held.delay(5000, 0);
+  assert.equal(held.ms, total + 5000);
+});
+
+test("in fog an engine takes longer over the same moves", async () => {
+  const board = E.scrambleFromSeed("slow", 4);
+  const plan = await B.planRace(B.BOTS[3], board, 4, 500, seeded("slow"));
+  const run = new B.BotRun(plan, board, 4);
+  run.slow(1.5);
+  assert.equal(run.ms, Math.round(plan.ms * 1.5));
+  assert.ok(run.step(run.ms + 1).done && E.isSolved(run.board));
+});
+
+test("a relay changes hands every few moves, and I go first", () => {
+  assert.equal(M.relayTurn(0, 10), "me");
+  assert.equal(M.relayTurn(9, 10), "me");
+  assert.equal(M.relayTurn(10, 10), "mate");
+  assert.equal(M.relayTurn(19, 10), "mate");
+  assert.equal(M.relayTurn(20, 10), "me");
+  assert.equal(M.relayLeft(0, 5), 5);
+  assert.equal(M.relayLeft(4, 5), 1);
+  assert.equal(M.relayLeft(5, 5), 5);
+  assert.ok(B.mateBeat(B.BOTS[0], 4) > B.mateBeat(B.BOTS[5], 4));
+});
+
+test("room options for the new kinds, and what a friend on 5.9 is offered", () => {
+  const r = D.cleanRoom({ mode: "ladder", from: 4, top: 8, swap: 20, mate: "nova" });
+  assert.deepEqual([r.mode, r.from, r.top, r.swap, r.mate], ["ladder", 4, 8, 20, "nova"]);
+  const bad = D.cleanRoom({ mode: "relay", from: 2, top: 11, swap: 7, mate: "<b>" });
+  assert.deepEqual([bad.mode, bad.from, bad.top, bad.swap, bad.mate], ["relay", 3, 5, 10, "lantern"]);
+  assert.deepEqual([D.cleanRoom({ from: 7, top: 5 }).from, D.cleanRoom({ from: 7, top: 5 }).top], [7, 8], "a climb goes up");
+  assert.deepEqual([D.cleanRoom({ from: 9, top: 4 }).from, D.cleanRoom({ from: 9, top: 4 }).top], [9, 10]);
+  assert.equal(D.firstBoard(D.cleanRoom({ mode: "ladder", N: 7, from: 4, top: 6 })), 4);
+  assert.equal(D.firstBoard(D.cleanRoom({ mode: "fog", N: 7 })), 7);
+  for (const mode of ["fog", "power", "ladder", "relay"]) {
+    assert.ok(!D.rateable(D.cleanRoom({ mode })), mode + " is not rated");
+    const v4 = D.v4Room(D.cleanRoom({ mode, N: 8, to: 12, cap: 60 }));
+    assert.deepEqual([v4.mode, v4.N, v4.to, v4.cap], ["race", 8, 12, 60], "5.9 keeps its boards and extras, as a plain race");
+    assert.equal(D.oldRoom(D.cleanRoom({ mode, N: 8 })).mode, "race");
+  }
+  assert.equal(D.v4Room(D.cleanRoom({ mode: "grief" })).mode, "grief");
+});
+
+test("the new kinds are logged apart and stay out of the solve times", () => {
+  const n = D.load().log.length;
+  for (const mode of ["fog", "power", "ladder", "relay"]) D.recordRace({ kind: "engine", opp: "Moth", id: "moth", N: 5, result: "w", ms: 900, oppMs: 950, moves: 30, oppElo: 400, rated: false, mode });
+  const rows = D.load().log.slice(n);
+  assert.deepEqual(rows.map((x) => D.modeOf(x)), ["fog", "power", "ladder", "relay"]);
+  assert.equal(D.tally(rows).best, 0, "none of them is a plain solve time");
+  assert.equal(D.tally(rows).w, 4);
+});

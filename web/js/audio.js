@@ -460,3 +460,44 @@ export function reveal() {
   if (!c) return;
   [392, 523.25, 659.25].forEach((f, i) => mallet(c, f, 0.16, i * 0.12, 0, 0.7));
 }
+
+/* ---------- 1v1, 5.10: the big moments ---------- */
+
+/** Match point: a heartbeat, twice. */
+export function matchpoint() {
+  if (!enabled) return;
+  const c = ac();
+  if (!c) return;
+  for (const start of [0, 0.62]) {
+    tone(c, { freq: 82, dur: 0.16, gain: 0.34, when: start, type: "sine", drop: 0.7 });
+    tone(c, { freq: 70, dur: 0.2, gain: 0.26, when: start + 0.17, type: "sine", drop: 0.7 });
+    burst(c, { freq: 120, q: 1, dur: 0.08, gain: 0.3, when: start });
+  }
+  mallet(c, 987.77, 0.1, 0.05, 0, 0.9);
+}
+
+/** One round ticking by in the match recap. `won` rounds ring higher. */
+export function pip(won = true, i = 0) {
+  if (!enabled) return;
+  const c = ac();
+  if (!c) return;
+  mallet(c, won ? 783.99 * 2 ** ((i % 5) / 12) : 261.63, won ? 0.1 : 0.07, 0, 0, 0.18);
+}
+
+/** A whole match lost: three notes down and a low one held. */
+export function matchlost() {
+  if (!enabled) return;
+  const c = ac();
+  if (!c) return;
+  [392, 329.63, 261.63].forEach((f, i) => tone(c, { freq: f, dur: 0.34, gain: 0.15, when: i * 0.24, type: "triangle", drop: 0.95, reverb: true }));
+  tone(c, { freq: 130.81, dur: 1.2, gain: 0.16, when: 0.72, type: "sine", drop: 0.98, reverb: true });
+}
+
+/** The point landing on the score: one bright strike. */
+export function point() {
+  if (!enabled) return;
+  const c = ac();
+  if (!c) return;
+  mallet(c, 1318.5, 0.16, 0, 0, 0.6);
+  mallet(c, 1975.5, 0.08, 0.03, 0, 0.5);
+}

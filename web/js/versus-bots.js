@@ -139,6 +139,12 @@ export class BotRun {
     }
     return { moved, moves: this.made, done: this.i >= this.moves.length };
   }
+  /** The whole run is played this many times slower: an engine feeling its way through fog. */
+  slow(f) {
+    this.at = this.at.map((t) => t * f);
+    this.beat *= f;
+    this.ms = this.at.length ? Math.max(1, Math.round(this.at[this.at.length - 1])) : this.ms;
+  }
   /** Everything still to come happens this much later. */
   delay(ms, elapsed) {
     for (let j = this.i; j < this.at.length; j++) this.at[j] = Math.max(this.at[j], elapsed) + ms;
@@ -182,4 +188,67 @@ export function planOptimal(bot, final, limitMs, rnd = Math.random) {
     steps.push({ at: Math.round((span * (k + 1)) / tries), len: final + left * (2 + 2 * Math.floor(rnd() * 3)) });
   }
   return { steps, lockAt: Math.round(Math.min(limitMs - 400, span + 1500 + rnd() * 2500)) };
+}
+
+/** A climb for the engine: one plan for each board, worked out before the first one shows. */
+export async function planLadder(bot, seeds, sizes, budget = 2500, rnd = Math.random) {
+  const plans = [];
+  for (let i = 0; i < sizes.length; i++) plans.push(await planRace(bot, E.scrambleFromSeed(seeds[i], sizes[i]), sizes[i], budget / sizes.length, rnd));
+  return plans;
+}
+
+/**
+ * Plays a climb back against one clock: each board's run in turn, with a breath between them.
+ * It answers like a BotRun, plus `stage` (which board it is on) and `N` (that board's size).
+ */
+export class LadderRun {
+  constructor(plans, boards, sizes, gap = 350) {
+    this.runs = plans.map((p, i) => new BotRun(p, boards[i], sizes[i]));
+    this.sizes = sizes.slice();
+    this.gap = gap;
+    this.stage = 0;
+    this.base = 0; // when the board in hand was started, ms from "go"
+    this.before = 0; // moves made on the boards already finished
+  }
+  get board() {
+    return this.runs[this.stage].board;
+  }
+  get N() {
+    return this.sizes[this.stage];
+  }
+  get ms() {
+    let t = this.base;
+    for (let i = this.stage; i < this.runs.length; i++) t += this.runs[i].ms + (i > this.stage ? this.gap : 0);
+    return Math.max(1, Math.round(t));
+  }
+  step(elapsed) {
+    let moved = false;
+    for (;;) {
+      const run = this.runs[this.stage];
+      const s = run.step(elapsed - this.base);
+      moved = moved || s.moved;
+      const last = this.stage === this.runs.length - 1;
+      if (s.done && last) return { moved, moves: this.before + run.made, done: true, stage: this.stage };
+      if (!s.done || elapsed < this.base + run.ms + this.gap) break;
+      this.base += run.ms + this.gap;
+      this.before += run.made;
+      this.stage++;
+      moved = true;
+    }
+    return { moved, moves: this.before + this.runs[this.stage].made, done: false, stage: this.stage };
+  }
+  delay(ms, elapsed) {
+    this.runs[this.stage].delay(ms, elapsed - this.base);
+  }
+}
+
+/* ---------- a relay partner ---------- */
+
+/** The moves a partner engine would play from here, to take its share of. */
+export function mateLine(bot, board, N) {
+  return line(bot, board, N, 900);
+}
+/** How long a partner takes over each move, in ms. */
+export function mateBeat(bot, N) {
+  return 1000 / (bot.tps * (SIZE_PACE[N] || 1));
 }
