@@ -74,6 +74,81 @@ export function seg(options, value, onPick, label) {
   return wrap;
 }
 
+/**
+ * A short list of the things you reach for less, behind one button.
+ * items: { label, kbd, title, pressed, disabled, onPick }, or null for a rule between groups.
+ * `pressed` (true or false) makes the item a switch. `up` opens the list above the button.
+ */
+export function menu(label, items, { up = false, cls = "", title = null } = {}) {
+  const btn = h("button", { class: "btn btn--ghost menu-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", title }, label);
+  const list = h("div", { class: "menu-list", role: "menu", hidden: true });
+  const wrap = h("div", { class: "menu" + (up ? " menu--up" : "") + (cls ? " " + cls : "") }, btn, list);
+  const away = (e) => {
+    if (!wrap.contains(e.target)) shut();
+  };
+  function shut() {
+    list.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", away, true);
+  }
+  const choices = () => [...list.querySelectorAll("button:not(:disabled)")];
+  function open() {
+    list.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", away, true);
+    const all = choices();
+    const first = all[0];
+    if (first) first.focus();
+  }
+  btn.addEventListener("click", () => (list.hidden ? open() : shut()));
+  wrap.addEventListener("keydown", (e) => {
+    // shut, the button is like any other on the page: Enter opens it and the page keeps its keys
+    if (list.hidden || e.ctrlKey || e.metaKey || e.altKey || e.key === "Tab") return;
+    // open, the page's single-key shortcuts (space is a new scramble, arrows move tiles) never fire from in here
+    e.stopPropagation();
+    const press = e.key === " " || e.key === "Enter";
+    const all = choices();
+    const at = all.indexOf(document.activeElement);
+    const to = (b) => b && b.focus();
+    if (e.key === "Escape") {
+      shut();
+      btn.focus();
+    } else if (press) {
+      if (e.target === btn) shut();
+      else if (at >= 0) all[at].click();
+    } else if (e.key === "ArrowDown") to(all[at + 1] || all[0]);
+    else if (e.key === "ArrowUp") to(all[at - 1] || all[all.length - 1]);
+    else if (e.key === "Home") to(all[0]);
+    else if (e.key === "End") to(all[all.length - 1]);
+    else return;
+    e.preventDefault();
+  });
+  wrap.addEventListener("focusout", (e) => {
+    if (!list.hidden && e.relatedTarget && !wrap.contains(e.relatedTarget)) shut();
+  });
+  for (const it of items) {
+    if (!it) {
+      if (list.lastChild && !list.lastChild.classList.contains("menu-rule")) list.append(h("div", { class: "menu-rule", role: "separator" }));
+      continue;
+    }
+    const sw = it.pressed != null;
+    const b = h(
+      "button",
+      { type: "button", role: sw ? "menuitemcheckbox" : "menuitem", "aria-checked": sw ? String(!!it.pressed) : null, disabled: !!it.disabled, title: it.title || null },
+      h("span", null, it.label),
+      it.kbd ? h("kbd", null, it.kbd) : null,
+    );
+    b.addEventListener("click", () => {
+      shut();
+      btn.focus(); // focus goes back to the button, not to a hidden row
+      it.onPick();
+    });
+    list.append(b);
+  }
+  if (list.lastChild && list.lastChild.classList.contains("menu-rule")) list.lastChild.remove();
+  return wrap;
+}
+
 export function openDialog(build) {
   const d = document.getElementById("dialog");
   clear(d);

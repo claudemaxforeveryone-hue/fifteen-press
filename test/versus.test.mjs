@@ -304,8 +304,22 @@ test("both boards mark the same bonus tiles, and every one has to be earned", ()
       assert.notEqual(board[p.tile - 1], p.tile, "a bonus tile never starts at home");
     }
     assert.deepEqual(M.powersHome(a, board, new Set()), [], "nothing to collect before a move is made");
+    for (const p of a) {
+      assert.ok(p.dist >= 1, "a marked tile starts away from home");
+      assert.equal(M.powerEarned(p, board, 0), false, "no bonus is believed before a move is made");
+      assert.equal(M.powerEarned(p, board, p.dist - 1), false, "nor with fewer moves than the tile needs");
+      assert.equal(M.powerEarned(p, board, p.dist), true, "enough moves, and a board that has since moved on, is believed");
+      assert.equal(M.powerEarned(p, null, "9"), false, "a move count that is not a number proves nothing");
+    }
     const solved = E.solvedBoard(N);
     assert.equal(M.powersHome(a, solved, new Set()).length, a.length);
+    assert.ok(a.every((p) => M.powerEarned(p, solved, 0)), "a board showing the tile home is proof by itself");
+    assert.equal(M.powerEarned(null, solved, 99), false);
+    // a loss is sat through, by everyone but one
+    assert.equal(M.lossHold("Ada", false), 5000);
+    assert.equal(M.lossHold("Ada", true), 8000);
+    for (const name of ["Joseph", "joseph", "  JOSEPH "]) assert.equal(M.lossHold(name, true), 0, "Joseph is let off");
+    for (const name of ["Josephine", "Joseph 2", "", null, undefined]) assert.equal(M.lossHold(name, false), 5000);
     assert.equal(M.powersHome(a, solved, new Set([a[0].tile])).length, a.length - 1, "a bonus is collected once");
   }
   assert.notDeepEqual(M.powerTiles("one", E.scrambleFromSeed("one", 5), 5), M.powerTiles("two", E.scrambleFromSeed("one", 5), 5));
@@ -399,4 +413,33 @@ test("the new kinds are logged apart and stay out of the solve times", () => {
   assert.deepEqual(rows.map((x) => D.modeOf(x)), ["fog", "power", "ladder", "relay"]);
   assert.equal(D.tally(rows).best, 0, "none of them is a plain solve time");
   assert.equal(D.tally(rows).w, 4);
+});
+
+test("rounds group into sittings by opponent and by the breaks between them", () => {
+  const min = 60000;
+  const row = (t, id, r, N = 4, k = "f") => ({ t, k, o: id, id, N, r });
+  const rows = [row(0, "AAA", "w"), row(2 * min, "AAA", "l", 3), row(4 * min, "AAA", "w"), row(5 * min, "BBB", "l"), row(6 * min, "AAA", "w"), row(60 * min, "AAA", "w", 5), row(61 * min, "moth", "d", 4, "e")];
+  const s = D.sittings(rows);
+  assert.deepEqual(s.map((x) => [x.name, x.w, x.l, x.d, x.sizes]), [["moth", 0, 0, 1, [4]], ["AAA", 1, 0, 0, [5]], ["AAA", 1, 0, 0, [4]], ["BBB", 0, 1, 0, [4]], ["AAA", 2, 1, 0, [3, 4]]], "newest first, a new opponent or a long break starts a new one");
+  assert.deepEqual(D.sittings([]), []);
+  assert.equal(D.sittings([{ k: "f", o: "X", N: 4, r: "w" }]).length, 1, "a row with no time still counts");
+});
+
+test("a picture is one of the known kinds, and a friend is only ever told a pattern or a letter", async () => {
+  const A = await import("../web/js/avatar.js");
+  assert.deepEqual(A.cleanAvatar(null), { k: "mono", t: "night" });
+  assert.deepEqual(A.cleanAvatar({ k: "mark", m: "snake", t: "rose" }), { k: "mark", m: "snake", t: "rose" });
+  for (const bad of [{ k: "mark", m: "__proto__", t: "rose" }, { k: "mark", m: "constructor" }, { k: "mark", m: 7 }, { k: "mark" }, "mark", 7, []])
+    assert.equal(A.cleanAvatar(bad).k, "mono", "an unknown pattern falls back to the letter: " + JSON.stringify(bad));
+  assert.equal(A.cleanAvatar({ k: "mono", t: "toString" }).t, "night", "an unknown colour falls back to the tile colour");
+  const photo = { k: "photo", src: "data:image/jpeg;base64,AAAA", t: "lamp" };
+  assert.deepEqual(A.cleanAvatar(photo), photo);
+  assert.equal(A.cleanAvatar(photo, { photos: false }).k, "mono", "a photo from the other side is never drawn");
+  for (const src of ["javascript:alert(1)", "https://example.com/a.png", "data:text/html;base64,AAAA", "data:image/svg+xml;base64,AAAA", 'data:image/png;base64,AA"onerror="x', "data:image/png;base64," + "A".repeat(200000)])
+    assert.equal(A.cleanAvatar({ k: "photo", src }).k, "mono", "not a small picture: " + src.slice(0, 40));
+  assert.deepEqual(A.publicAvatar(photo), { k: "mono", t: "lamp" }, "the photo stays here; its colour is all that is told");
+  assert.deepEqual(A.publicAvatar({ k: "mark", m: "ring", t: "line", src: "x" }), { k: "mark", m: "ring", t: "line" });
+  assert.equal(Object.keys(A.MARKS).length, 12);
+  assert.ok(Object.values(A.MARKS).every((m) => /^[01]{9}$/.test(m)), "every pattern is nine cells");
+  assert.equal(new Set(Object.values(A.MARKS)).size, 12, "no two patterns are the same");
 });

@@ -149,7 +149,8 @@ export function load() {
         d.friends = raw.friends
           .filter((f) => f && isFriendCode(f.fc))
           .slice(0, MAX_FRIENDS)
-          .map((f) => ({ fc: f.fc, name: cleanName(f.name), elo: f.elo != null ? cleanElo(f.elo) : null, added: Number(f.added) || 0, told: !!f.told }));
+          // av: the friend's picture as two words. it is checked against the known set wherever it is drawn
+          .map((f) => ({ fc: f.fc, name: cleanName(f.name), elo: f.elo != null ? cleanElo(f.elo) : null, added: Number(f.added) || 0, told: !!f.told, av: f.av && typeof f.av === "object" ? { k: String(f.av.k).slice(0, 8), m: String(f.av.m || "").slice(0, 16), t: String(f.av.t || "").slice(0, 16) } : null }));
       if (raw.prefs) for (const k of Object.keys(d.prefs)) if (typeof raw.prefs[k] === "boolean") d.prefs[k] = raw.prefs[k];
       d.room = cleanRoom(raw.room, d.room);
       if ((raw.rev | 0) < 1) d.room.peek = true; // saved by 5.8.0, where hidden was only the default
@@ -338,6 +339,32 @@ export function rivals(rows) {
     if (timed(x) && (!r.best || x.ms < r.best)) r.best = x.ms;
   }
   return [...map.values()].sort((a, b) => b.last - a.last);
+}
+
+/**
+ * Rounds grouped into sittings: the same opponent with no break longer than `gap`. Newest first.
+ * Rows: { key, name, kind, sizes, n, w, l, d, first, last }
+ */
+export function sittings(rows, gap = 20 * 60000) {
+  const out = [];
+  let cur = null;
+  for (const x of rows) {
+    const key = x.k + ":" + (x.id || x.o);
+    const at = Number(x.t) || 0;
+    if (!cur || cur.key !== key || at - cur.last > gap) {
+      cur = { key, name: x.o, kind: x.k, sizes: [], n: 0, w: 0, l: 0, d: 0, first: at, last: at };
+      out.push(cur);
+    }
+    cur.n++;
+    cur.name = x.o;
+    cur.last = at;
+    if (x.r === "w") cur.w++;
+    else if (x.r === "l") cur.l++;
+    else cur.d++;
+    if (!cur.sizes.includes(x.N)) cur.sizes.push(x.N);
+  }
+  for (const s of out) s.sizes.sort((a, b) => a - b);
+  return out.reverse();
 }
 
 const MODE_OF = { g: "grief", o: "opt", f: "fog", p: "power", l: "ladder", y: "relay" };

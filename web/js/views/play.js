@@ -14,7 +14,7 @@ import * as audio from "../audio.js";
 import { MODS, VIEW_MODS, timeLimit, budgetFor } from "../mods.js";
 import { setSpeedMode, setPractice, setCoach } from "../speed.js";
 import { submit as submitGlobal } from "../global.js";
-import { h, clear, seg, toast, copyText, todayKey, relDate } from "../ui.js";
+import { h, clear, seg, menu, toast, copyText, todayKey, relDate } from "../ui.js";
 import { gradeOne } from "../grader.js";
 import { deepOf, fmtMs } from "../deep.js";
 import { pulse } from "../motion.js";
@@ -186,27 +186,14 @@ export class PlayView {
         },
         "Board size",
       ),
-      seg(
-        [
-          {
-            value: "random",
-            label: "Random",
-            title: "A fresh random-state scramble",
-          },
-          {
-            value: "daily",
-            label: "Daily",
-            title: "Same scramble for everyone today",
-          },
-          { value: "seed", label: "Seed", title: "Type a seed to play" },
-        ],
-        mode === "custom" ? "seed" : mode,
-        (m) => {
-          if (m === "seed") this.askSeed();
-          else this.newGame({ N: this.game.N, mode: m });
-        },
-        "Scramble type",
-      ),
+      // a daily or a typed seed says so, and one press goes back to random
+      mode === "random"
+        ? null
+        : h(
+            "button",
+            { class: "tag play-kind", type: "button", title: "Back to random scrambles", onclick: () => this.newGame({ N, mode: "random" }) },
+            mode === "daily" ? "daily scramble" : mode === "custom" ? "set board" : "seed",
+          ),
     );
     const on = MODS.filter((m) => !m.free && this.s[m.key]);
     if (this.modsEl) {
@@ -220,112 +207,53 @@ export class PlayView {
     }
   }
 
+  // Two buttons you press all the time, the practice switch, and one menu for everything else.
   renderControls() {
     const g = this.game;
     const solved = g && (g.status === "solved" || g.status === "failed");
+    const live = g && (g.status === "running" || g.status === "paused");
+    const s = this.s;
+    const fresh = () =>
+      this.newGame({
+        N: this.game.N,
+        mode: this.game.mode === "daily" || this.game.mode === "seed" || this.game.mode === "custom" ? "random" : this.game.mode,
+      });
+    const items = [
+      { label: g && g.status === "paused" ? "Resume" : "Pause", kbd: "P", disabled: !live, onPick: () => this.togglePause() },
+      s.modUndo || s.coachOn || s.practiceOn ? { label: "Undo", kbd: "Z", disabled: !g || g.status !== "running", onPick: () => this.undo() } : false,
+      { label: "Hint", kbd: "H", title: "Show the next optimal move", disabled: !!solved, onPick: () => this.hint() },
+      { label: "Solve it for me", disabled: !!solved || this.autoplaying, onPick: () => this.autoSolve() },
+      null,
+      { label: "Daily scramble", title: "Same scramble for everyone today", onPick: () => this.newGame({ N: this.game.N, mode: "daily" }) },
+      { label: "Type a seed", onPick: () => this.askSeed() },
+      null,
+      { label: "Speedrun", kbd: "F", title: "Bare board, instant slides, live splits, nothing else on screen", pressed: !!s.speedMode, onPick: () => setSpeedMode(this.store, !s.speedMode) },
+      { label: "Coach", kbd: "C", title: "Flags every move that does not help and shows the better one", pressed: !!s.coachOn, onPick: () => this.toggleCoach() },
+    ].filter((it) => it !== false);
     clear(this.controls).append(
-      h(
-        "button",
-        {
-          class: "btn btn--primary",
-          type: "button",
-          onclick: () =>
-            this.newGame({
-              N: this.game.N,
-              mode:
-                this.game.mode === "daily"
-                  ? "random"
-                  : this.game.mode === "seed" || this.game.mode === "custom"
-                    ? "random"
-                    : this.game.mode,
-            }),
-        },
-        "New scramble",
-        h("kbd", null, "Space"),
-      ),
-      h(
-        "button",
-        { class: "btn", type: "button", title: "Restart this scramble (R)", onclick: () => this.restart() },
-        "Restart",
-      ),
-      h(
-        "button",
-        {
-          class: "btn",
-          type: "button",
-          title: "Pause (P)",
-          disabled: !g || (g.status !== "running" && g.status !== "paused"),
-          onclick: () => this.togglePause(),
-        },
-        g && g.status === "paused" ? "Resume" : "Pause",
-      ),
-      h("span", { class: "spacer" }),
-      h(
-        "button",
-        {
-          class: "btn btn--speed",
-          type: "button",
-          title: "Speedrun mode (F): bare board, instant slides, live splits, nothing else on screen",
-          "aria-pressed": String(!!this.s.speedMode),
-          onclick: () => setSpeedMode(this.store, !this.s.speedMode),
-        },
-        this.s.speedMode ? "Leave speedrun" : "Speedrun",
-      ),
-      h(
-        "button",
-        {
-          class: "btn btn--coach btn--practice",
-          type: "button",
-          title: "Practice mode (T): solves here are saved but never count toward your averages, records or stats",
-          "aria-pressed": String(!!this.s.practiceOn),
-          onclick: () => this.togglePractice(),
-        },
-        "Practice",
-      ),
-      h(
-        "button",
-        {
-          class: "btn btn--coach",
-          type: "button",
-          title: "Coach (C): flags every move that does not help and shows the better one",
-          "aria-pressed": String(!!this.s.coachOn),
-          onclick: () => this.toggleCoach(),
-        },
-        "Coach",
-      ),
-      this.s.modUndo || this.s.coachOn || this.s.practiceOn
-        ? h(
-            "button",
-            {
-              class: "btn btn--ghost",
-              type: "button",
-              title: "Undo (Z)",
-              disabled: !g || g.status !== "running",
-              onclick: () => this.undo(),
-            },
-            "Undo",
-          )
+      h("button", { class: "btn btn--primary", type: "button", onclick: fresh }, "New scramble", h("kbd", null, "Space")),
+      h("button", { class: "btn", type: "button", title: "Restart this scramble (R)", onclick: () => this.restart() }, "Restart"),
+      g && g.status === "paused" ? h("button", { class: "btn", type: "button", title: "Resume (P)", onclick: () => this.togglePause() }, "Resume") : null,
+      s.speedMode
+        ? h("button", { class: "btn btn--speed", type: "button", title: "Leave speedrun mode (F)", "aria-pressed": "true", onclick: () => setSpeedMode(this.store, false) }, "Leave speedrun")
         : null,
       h(
-        "button",
-        {
-          class: "btn btn--ghost",
-          type: "button",
-          title: "Show the next optimal move (H)",
-          disabled: solved,
-          onclick: () => this.hint(),
-        },
-        "Hint",
-      ),
-      h(
-        "button",
-        {
-          class: "btn btn--ghost",
-          type: "button",
-          disabled: solved || this.autoplaying,
-          onclick: () => this.autoSolve(),
-        },
-        "Solve it",
+        "div",
+        { class: "controls-end" },
+        // a mode that is on shows here, so it can be seen and left
+        s.coachOn ? h("button", { class: "btn btn--coach", type: "button", title: "Coach is on (C)", "aria-pressed": "true", onclick: () => this.toggleCoach() }, "Coach") : null,
+        h(
+          "button",
+          {
+            class: "btn btn--coach btn--practice",
+            type: "button",
+            title: "Practice mode (T): solves here are saved but never count toward your averages, records or stats",
+            "aria-pressed": String(!!s.practiceOn),
+            onclick: () => this.togglePractice(),
+          },
+          "Practice",
+        ),
+        menu("More", items, { up: true, cls: "play-more", title: "Pause, hint, daily, seed, speedrun, coach" }),
       ),
     );
   }
@@ -1444,7 +1372,6 @@ export class PlayView {
               h("div", { class: "sub" }, `${best.moveCount} moves, ${relDate(best.date)}`),
             ),
             averagesTable(summarize(solves), { short: true }),
-            fastestList(solves, (id) => this.ctx.app.go("proofs", id)),
           )
         : null,
     );
@@ -1768,29 +1695,6 @@ function greeting() {
 }
 
 // The five quickest clean solves of this size, on the Play page so they are always in view.
-function fastestList(solves, open) {
-  if (solves.length < 2) return null;
-  const top = solves
-    .slice()
-    .sort((a, b) => a.duration - b.duration)
-    .slice(0, 5);
-  return h(
-    "div",
-    { class: "fastest-mini" },
-    h("div", { class: "fastest-mini-head" }, h("span", { class: "label" }, "Fastest"), h("a", { href: "#solves/fastest" }, "all")),
-    ...top.map((s, i) =>
-      h(
-        "button",
-        { type: "button", class: "fastest-mini-row", title: "Open the proof", onclick: () => open(s.id) },
-        h("span", { class: "n" }, i + 1),
-        h("span", { class: "t tnum" }, fmtTime(s.duration)),
-        h("span", { class: "m" }, s.moveCount + " moves"),
-        h("span", { class: "d" }, relDate(s.date)),
-      ),
-    ),
-  );
-}
-
 // csTimer-style: current and best for the single, mo3 and the trimmed averages.
 // short: the four averages only. The single sits above the table as the big figure, and the last
 // solve is in the list on the right.
@@ -1802,7 +1706,10 @@ function averagesTable(sum, { short = false } = {}) {
     ["Ao12", sum.ao12.current, sum.ao12.best],
     ["Ao50", sum.ao50.current, sum.ao50.best],
     ["Ao100", sum.ao100.current, sum.ao100.best],
-  ].slice(short ? 2 : 0);
+  ]
+    .slice(short ? 2 : 0)
+    // short: the two averages everyone reads, and a longer one only once it exists
+    .filter(([label, cur]) => !short || label === "Ao5" || label === "Ao12" || cur != null);
   return h(
     "table",
     { class: "avg-table" },

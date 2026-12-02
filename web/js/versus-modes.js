@@ -247,7 +247,7 @@ function shuffled(list, rnd) {
 /**
  * Which tiles carry a bonus this round, and which one. Worked out from the seed alone, so both boards
  * mark the same tiles. Only tiles that start away from home are picked: each one has to be earned.
- * Returns [{ tile, kind }].
+ * Returns [{ tile, kind, dist }], dist being how many moves of its own the tile is from home at the start.
  */
 export function powerTiles(seed, board, N) {
   const rnd = E.rngFromSeed(seed + "pw");
@@ -255,9 +255,24 @@ export function powerTiles(seed, board, N) {
   for (let cell = 0; cell < board.length; cell++) if (board[cell] && board[cell] !== cell + 1) away.push(board[cell]);
   away.sort((a, b) => a - b);
   const kinds = shuffled(POWERS, rnd);
+  const dist = (tile) => {
+    const at = board.indexOf(tile);
+    const home = tile - 1;
+    return Math.abs(Math.floor(at / N) - Math.floor(home / N)) + Math.abs((at % N) - (home % N));
+  };
   return shuffled(away, rnd)
     .slice(0, powerCount(N))
-    .map((tile, i) => ({ tile, kind: kinds[i % kinds.length] }));
+    .map((tile, i) => ({ tile, kind: kinds[i % kinds.length], dist: dist(tile) }));
+}
+
+/**
+ * Can the other side have earned this bonus? Its last board shows the tile home, or, for a board that has
+ * moved on since, it has at least made the moves the tile needed. Nobody earns one without moving.
+ */
+export function powerEarned(p, board, moves) {
+  if (!p) return false;
+  if (Array.isArray(board) && board[p.tile - 1] === p.tile) return true;
+  return Number.isInteger(moves) && moves >= Math.max(1, p.dist | 0);
 }
 
 /** The marked tiles that have just come home and have not been collected yet. */
@@ -292,3 +307,11 @@ export function ladderProgress(stage, board, stages) {
 export const relayTurn = (moves, swap) => (Math.floor(moves / swap) % 2 === 0 ? "me" : "mate");
 /** Moves left before the board changes hands. */
 export const relayLeft = (moves, swap) => swap - (moves % swap);
+
+/** A loss is sat through before the next round can be readied: this long, in ms, for a round and for a match. */
+export const LOSS_HOLD = { round: 5000, match: 8000 };
+/** The wait after a loss for the player with this name. The one called Joseph is let off. */
+export function lossHold(name, match) {
+  if (String(name == null ? "" : name).trim().toLowerCase() === "joseph") return 0;
+  return match ? LOSS_HOLD.match : LOSS_HOLD.round;
+}

@@ -14,25 +14,20 @@
         <a href="#play" data-view="play">Play</a>
         <a href="#versus" data-view="versus">1v1</a>
         <a href="#blind" data-view="blind">Blind</a>
-        <a href="#train" data-view="train">Train</a>
-        <a href="#solves" data-view="solves">Solves</a>
-        <a href="#stats" data-view="stats">Stats</a>
         <div class="drawer-more">
           <button type="button" class="drawer-more-btn" aria-label="More sections" aria-haspopup="true" aria-expanded="false" aria-controls="drawer-menu">More</button>
           <div class="drawer-menu" id="drawer-menu">
+            <a href="#train" data-view="train">Train</a>
+            <a href="#solves" data-view="solves">Solves</a>
+            <a href="#stats" data-view="stats">Stats</a>
             <a href="#proofs" data-view="proofs">Proofs</a>
             <a href="#lab" data-view="lab">Lab</a>
             <a href="#leaders" data-view="leaders">Leaders</a>
+            <a class="drawer-rule" href="#settings" data-view="settings">Settings</a>
           </div>
         </div>
-        <a class="drawer-end" href="#settings" data-view="settings">Settings</a>
       </nav>
-      <button
-        class="player-chip"
-        type="button"
-        data-action="profiles"
-        aria-label="Account and players"
-      ></button>
+      <a class="player-chip" href="#profile" data-view="profile" aria-label="Your profile"></a>
       <div class="winbtns">
         <button type="button" data-win="minimize" aria-label="Minimize" title="minimize">
           <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M0 5.5h10" /></svg>
@@ -107,6 +102,13 @@
         id="view-leaders"
         data-view="leaders"
         aria-label="Leaderboards"
+        hidden
+      ></section>
+      <section
+        class="view"
+        id="view-profile"
+        data-view="profile"
+        aria-label="Profile"
         hidden
       ></section>
       <section

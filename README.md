@@ -12,7 +12,7 @@ Nothing to download. This is the same game as the exe.
 ## Download
 
 1. Go to [Releases](../../releases/latest).
-2. Download `FifteenPress-portable-v5.10.2.exe`.
+2. Download `FifteenPress-portable-v5.11.0.exe`.
 3. Double-click it. There is nothing to install.
 
 Windows 10 or 11, 64-bit.
@@ -27,6 +27,10 @@ run it. In that case use "Run from source" below.
 
 ## What is in it
 
+- **Profile**: your name and a picture (a pattern from the set in any of five colours,
+  your first letter, or a picture of your own that stays on your computer), both 1v1
+  ratings, your best times by board and your recent matches. Friends see your name
+  and pattern in a room, never an uploaded photo.
 - **1v1**: play a friend live on the same scramble. One of you makes a room and sends
   the five letter code or the link, the other joins from the exe or the website. The
   board stays hidden through a countdown, you see each other's board move as you
@@ -50,7 +54,9 @@ run it. In that case use "Run from source" below.
   extras: a head start for either side, a time limit, hidden numbers, how fast
   charges arrive, and whether the rounds are rated. Only a plain race on level terms
   changes ratings. One round from the match the board says so, and a match ends on
-  a full-window finale. A friend on an older version can join: the room falls back to
+  a full-window finale. A loss is sat through: for five seconds after a lost round
+  (eight after a lost match) the loser's board goes dark tile by tile and the next
+  round cannot be readied from that side. A friend on an older version can join: the room falls back to
   what their version knows (race, grief and optimal on 5.9, a plain race on 3x3 to
   5x5 on 5.8) until they update.
 - **Friends**: every device has a friend code. Swap codes or friend links once, and
@@ -92,7 +98,7 @@ your own device.
 Friends work the same way. While the app is open, and once you have opened 1v1 or
 saved a friend, it listens on the PeerJS server under your friend code so friends can
 see you are online and challenge you. Anyone who has your friend code can see your
-name, your rating and whether you are online. Turn this off under 1v1, Options
+name, your rating and whether you are online. Turn this off in Settings, under 1v1
 ("Show me online to friends"). Room codes and engines keep working.
 
 ## Run from source

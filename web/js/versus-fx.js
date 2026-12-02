@@ -483,13 +483,17 @@ export function matchPoint(host, { who, name }) {
 /**
  * The end of a match, over the whole window: the word, the score counting up, every round as a pip, the rating.
  * It takes one click (or the next key the room handles) to go, and goes by itself after a while.
- * opts: { won, me, opp, score: { me, opp }, rounds: ["w"|"l"|"d"], target, rating, onPip(won, i) }
+ * With lockMs it stays for exactly that long instead, counting the seconds, and no click sends it away.
+ * opts: { won, me, opp, score: { me, opp }, rounds: ["w"|"l"|"d"], target, rating, onPip(won, i), lockMs }
  * Returns a function that removes it.
  */
 export function finale(opts) {
   for (const old of document.querySelectorAll(".vs-finale")) old.remove();
   if (motion.reduced) return () => {};
   const { won, me, opp, score, rounds = [], target, rating, onPip } = opts;
+  const lock = opts.lockMs > 0 ? opts.lockMs : 0;
+  const born = performance.now();
+  const count = lock ? h("b", { class: "tnum" }, String(Math.ceil(lock / 1000))) : null;
   const word = h("div", { class: "vs-finale-word" });
   letters(word, won ? "match won" : "match lost");
   const mine = h("b", null, "0");
@@ -504,7 +508,7 @@ export function finale(opts) {
   });
   const el = h(
     "div",
-    { class: "vs-finale", "data-tone": won ? "good" : "bad", role: "status", "aria-label": `${won ? "Match won" : "Match lost"}, ${score.me} to ${score.opp}` },
+    { class: "vs-finale" + (lock ? " is-locked" : ""), "data-tone": won ? "good" : "bad", role: "status", "aria-label": `${won ? "Match won" : "Match lost"}, ${score.me} to ${score.opp}` },
     h(
       "div",
       { class: "vs-finale-in", "aria-hidden": "true" },
@@ -513,7 +517,7 @@ export function finale(opts) {
       h("div", { class: "vs-finale-score tnum" }, h("span", { class: "vs-finale-name" }, me), mine, h("i", null, ":"), theirs, h("span", { class: "vs-finale-name" }, opp)),
       h("div", { class: "vs-finale-pips" }, pips),
       rating != null ? h("div", { class: "vs-finale-elo tnum" }, "rating ", h("b", null, rating)) : null,
-      h("div", { class: "label vs-finale-hint" }, "click, or space for a new match"),
+      lock ? h("div", { class: "label vs-finale-hint" }, "new match in ", count) : h("div", { class: "label vs-finale-hint" }, "click, or space for a new match"),
     ),
   );
   document.body.appendChild(el);
@@ -526,7 +530,16 @@ export function finale(opts) {
     el.classList.add("is-leaving");
     setTimeout(() => el.remove(), 260);
   };
-  el.addEventListener("click", close);
+  el.addEventListener("click", () => {
+    if (performance.now() - born >= lock) close();
+  });
+  if (lock) {
+    const beat = setInterval(() => {
+      const left = lock - (performance.now() - born);
+      if (gone || left <= 0) return clearInterval(beat);
+      count.textContent = String(Math.ceil(left / 1000));
+    }, 200);
+  }
   // the score counts up once the word is set, then the rounds tick by
   timers.push(
     setTimeout(() => {
@@ -535,6 +548,6 @@ export function finale(opts) {
     }, 620),
   );
   shown.forEach((x, i) => timers.push(setTimeout(() => onPip && onPip(x === "w", i), 1050 + i * gap)));
-  timers.push(setTimeout(close, (won ? 6200 : 4600) + shown.length * gap));
+  timers.push(setTimeout(close, lock || (won ? 6200 : 4600) + shown.length * gap));
   return close;
 }

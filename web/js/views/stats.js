@@ -109,6 +109,8 @@ export class StatsView {
     this.store = ctx.store;
     this.N = null;
     this.tab = "overview";
+    // one screen answers "how fast am I". every other tab waits behind "all stats"
+    this.full = false;
     this.period = "all";
     this.mode = "all";
     this.includeAll = false;
@@ -119,7 +121,10 @@ export class StatsView {
   }
 
   show(param) {
-    if (param && TABS.some((t) => t.value === param)) this.tab = param;
+    if (param && TABS.some((t) => t.value === param)) {
+      this.tab = param;
+      if (param !== "overview") this.full = true;
+    }
     this.render();
     this.maybeGrade();
   }
@@ -196,6 +201,27 @@ export class StatsView {
           null,
           h("h1", { class: "section-title", title: "Averages drop the best and worst 5%, the way speedsolvers count them." }, "Stats"),
         ),
+        mine.length
+          ? h(
+              "button",
+              {
+                class: "btn btn--ghost btn--small stats-depth",
+                type: "button",
+                "aria-pressed": String(this.full),
+                onclick: () => {
+                  this.full = !this.full;
+                  if (!this.full) {
+                    // the simple screen has no filter row, so nothing may stay filtered behind it
+                    this.tab = "overview";
+                    this.mode = "all";
+                    this.includeAll = false;
+                  }
+                  this.render();
+                },
+              },
+              this.full ? "Fewer stats" : "All stats",
+            )
+          : null,
       ),
     );
     if (!mine.length) {
@@ -231,7 +257,9 @@ export class StatsView {
         { class: "filters" },
         seg(sizes.map((n) => ({ value: n, label: n + "×" + n })), this.N, again("N"), "Board size"),
         seg(PERIODS, this.period, again("period"), "Period"),
-        (() => {
+        !this.full
+          ? null
+          : (() => {
           const d = h(
             "details",
             { class: "more filters-more" },
@@ -261,10 +289,12 @@ export class StatsView {
           d.addEventListener("toggle", () => {
             if (!inUse) this.filtersOpen = d.open;
           });
-          return d;
-        })(),
+              return d;
+            })(),
       ),
-      h(
+      !this.full
+        ? null
+        : h(
         "div",
         { class: "tabs" },
         seg(
@@ -294,7 +324,7 @@ export class StatsView {
     const body = h("div", { class: "stat-body" });
     this.root.append(body);
     this.charts = [];
-    this[this.tab](body, a, list);
+    this[this.full ? this.tab : "overview"](body, a, list);
     requestAnimationFrame(() => {
       for (const draw of this.charts) {
         try {
@@ -329,14 +359,16 @@ export class StatsView {
       // the six that answer "how fast am I": everything else is one tab away
       h(
         "div",
-        { class: "specimen specimen--6" },
+        { class: "specimen " + (this.full ? "specimen--6" : "specimen--4") },
         cell("Best single", fmtTime(a.time.min), a.lastRank ? `last ${fmtTime(list[list.length - 1].duration)}, ${ordinal(a.lastRank)} of ${a.n}` : null),
         cell("Ao5", fmtTime(ao(5).current), ao(5).best != null ? "best " + fmtTime(ao(5).best) : "needs 5 solves"),
         cell("Ao12", fmtTime(ao(12).current), ao(12).best != null ? "best " + fmtTime(ao(12).best) : "needs 12 solves"),
-        biggest && biggest.n > 12
-          ? cell("Ao" + biggest.n, fmtTime(biggest.current), "best " + fmtTime(biggest.best))
-          : cell("Ao50", "-", "needs 50 solves"),
-        cell("Mean", fmtTime(a.time.mean), "median " + fmtTime(a.time.median)),
+        this.full
+          ? biggest && biggest.n > 12
+            ? cell("Ao" + biggest.n, fmtTime(biggest.current), "best " + fmtTime(biggest.best))
+            : cell("Ao50", "-", "needs 50 solves")
+          : null,
+        this.full ? cell("Mean", fmtTime(a.time.mean), "median " + fmtTime(a.time.median)) : null,
         cell("Solves", a.n, fmtDuration(a.time.sum) + " at the board"),
       ),
       h("div", { class: "gap-32" }),
@@ -347,9 +379,8 @@ export class StatsView {
         "p",
         { class: "hint-text", style: { marginTop: "12px" } },
         h("a", { href: "#solves/fastest" }, "Every solve"),
-        " is on the Solves page. Every other number is in ",
-        h("a", { href: "#stats/all" }, "all stats"),
-        ".",
+        " is on the Solves page.",
+        this.full ? [" Every other number is in ", h("a", { href: "#stats/all" }, "all stats"), "."] : null,
       ),
       this.sizeCount() > 1 ? h("div", { class: "gap-32" }) : null,
       this.sizeCount() > 1

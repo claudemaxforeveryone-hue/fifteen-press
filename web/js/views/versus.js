@@ -5,6 +5,7 @@
 // A round is one of several kinds (versus-modes.js): a plain race, a race with grief, the shortest solution on the clock,
 // a race in fog, a race with bonus tiles, a climb through bigger and bigger boards, or a relay with an engine partner.
 import { h, clear, toast, seg, copyText, confirmAction, relDate } from "../ui.js";
+import { avatarEl, cleanAvatar, publicAvatar, MARKS } from "../avatar.js";
 import { Game } from "../game.js";
 import { BoardView } from "../board-view.js";
 import { fmtTime } from "../stats.js";
@@ -111,6 +112,12 @@ function toggle(label, value, onChange, hint, disabled) {
   return h("label", { class: "switch-row" }, cb, h("span", { class: "switch-text" }, label, hint ? h("small", null, hint) : null));
 }
 
+// an engine's picture: one pattern each, in outline, so it never reads as a person
+const botAvatar = (bot) => ({ k: "mark", m: Object.keys(MARKS)[Math.max(0, BOTS.indexOf(bot)) % Object.keys(MARKS).length], t: "line" });
+
+// enough of a picture to tell two apart: its kind, pattern, colour and, for a photo, its size and tail
+const avKey = (av) => (av ? [av.k, av.m || "", av.t || "", av.src ? av.src.length + av.src.slice(-24) : ""].join(".") : "");
+
 export class VersusView {
   constructor(root, ctx) {
     this.root = root;
@@ -118,7 +125,7 @@ export class VersusView {
     this.store = ctx.store;
     this.data = D.load();
     this.phase = "lobby"; // lobby | opening | waiting | idle | countdown | racing
-    this.tab = "friends"; // friends | engines | stats | options
+    this.tab = "friends"; // friends | engines, and stats when the profile page asks for the full record
     this.statsOf = "all";
     this.role = null; // host | guest
     this.code = "";
@@ -209,6 +216,15 @@ export class VersusView {
       if (this.phase === "lobby") this.render();
       return;
     }
+    if (p === "stats") {
+      history.replaceState(null, "", "#versus");
+      if (this.phase === "lobby") {
+        this.tab = "stats";
+        this.render();
+      } else toast("Your 1v1 record opens once you leave this room.");
+      return;
+    }
+    if (this.tab === "stats") this.tab = "friends";
     const code = cleanCode(p);
     if (code && this.phase === "lobby") {
       this.pendingCode = code;
@@ -286,15 +302,7 @@ export class VersusView {
     return cleanName(saved || (p && p.name) || "Player") || "Player";
   }
   readName() {
-    const typed = this.nameInput ? cleanName(this.nameInput.value) : "";
-    const before = this.myName;
-    this.myName = typed || this.myName || this.defaultName();
-    try {
-      localStorage.setItem("fifteen.versus.name", this.myName);
-    } catch (e) {
-      /* no storage */
-    }
-    if (before && before !== this.myName) this.presence.announce();
+    this.myName = this.myName || this.defaultName();
   }
   inviteLink() {
     return INVITE_BASE + "#versus/" + this.code;
@@ -313,6 +321,7 @@ export class VersusView {
     this.oppCid = "";
     this.oppFc = "";
     this.oppElo = null;
+    this.oppAv = null;
     this.oppV = PROTOCOL;
     this.score = { me: 0, opp: 0 };
     this.rounds = [];
@@ -337,6 +346,8 @@ export class VersusView {
     const d = this.data;
     const rating = (label, value) => h("div", { class: "stat vs-rating" }, h("div", { class: "label" }, label), h("div", { class: "figure tnum" }, value));
     this.tabBody = h("div", { class: "vs-tab" });
+    // two places to find someone to race. the record lives on the profile, the switches in Settings
+    const record = this.tab === "stats";
     this.root.append(
       h(
         "div",
@@ -344,7 +355,7 @@ export class VersusView {
         h(
           "div",
           { class: "page-head" },
-          h("div", null, h("div", { class: "label" }, "1v1"), h("h1", { class: "sub-title" }, "Race on the same scramble")),
+          h("h1", { class: "section-title" }, record ? "1v1 record" : "1v1"),
           h("div", { class: "vs-ratings" }, rating("rating vs friends", d.elo.friends), rating("rating vs engines", d.elo.engine)),
         ),
         h(
@@ -354,13 +365,13 @@ export class VersusView {
             [
               { value: "friends", label: "Friends" },
               { value: "engines", label: "Engines" },
-              { value: "stats", label: "Stats" },
-              { value: "options", label: "Options" },
             ],
             this.tab,
             (t) => {
+              const was = this.tab;
               this.tab = t;
-              this.renderTab();
+              if (was === "stats") this.renderLobby();
+              else this.renderTab();
             },
             "1v1 sections",
           ),
@@ -375,25 +386,50 @@ export class VersusView {
     const body = clear(this.tabBody);
     this.friendsEl = null;
     this.lobbyNote = null;
-    this.nameInput = null;
     this.codeInput = null;
     if (this.tab === "engines") this.renderEngines(body);
     else if (this.tab === "stats") this.renderStats(body);
-    else if (this.tab === "options") this.renderOptions(body);
     else this.renderFriendsTab(body);
   }
 
-  nameField() {
-    this.nameInput = h("input", {
-      type: "text",
-      maxlength: 20,
-      value: this.myName || this.defaultName(),
-      "aria-label": "Your name",
-      autocomplete: "off",
-      spellcheck: false,
-      onchange: () => this.readName(),
-    });
-    return h("label", { class: "field vs-field" }, h("span", null, "your name"), this.nameInput);
+  /* ---------- what the profile and Settings pages change from outside ---------- */
+
+  // the one name, set on the profile page
+  setName(name) {
+    const next = cleanName(name);
+    if (!next || next === this.myName) return;
+    this.myName = next;
+    try {
+      localStorage.setItem("fifteen.versus.name", next);
+    } catch (e) {
+      /* no storage */
+    }
+    this.presence.announce();
+    this.lookChanged();
+  }
+
+  // my name or picture changed while a room is open: my own score line follows at once
+  lookChanged() {
+    if (this.phase === "lobby" || this.phase === "opening") return;
+    this.scoreKey = "";
+    this.refresh();
+  }
+
+  myAvatar() {
+    const p = this.store.profile && this.store.profile();
+    return p ? p.avatar : null;
+  }
+
+  // race sounds, animations, being seen by friends
+  setPref(key, on) {
+    if (!(key in this.prefs)) return;
+    this.prefs[key] = !!on;
+    D.save();
+    if (key === "online") {
+      if (on) this.presence.start();
+      else this.presence.stop();
+      if (this.phase === "lobby") this.renderFriends();
+    }
   }
 
   sizeSeg() {
@@ -478,47 +514,44 @@ export class VersusView {
       },
     });
     this.friendsEl = h("div", { class: "vs-friends" });
-    body.append(
-      h("p", { class: "hint-text vs-lede" }, "One of you makes a room and sends the code, or challenges a friend from the list. You both get the same scramble after the countdown."),
-      this.nameField(),
+    // adding someone is a once-in-a-while job, so it waits behind its own line unless the list is empty
+    const add = h(
+      "details",
+      { class: "more vs-addmore", open: !this.data.friends.length || !!this.addOpen },
+      h("summary", null, "add a friend"),
       h(
         "div",
-        { class: "vs-choices" },
+        { class: "more-body vs-addfriend" },
         h(
           "div",
-          { class: "vs-choice" },
-          h("div", { class: "label" }, "start a room"),
-          h("div", { class: "row" }, this.modeSeg()),
-          h("p", { class: "hint-text vs-modenote" }, M.MODE_NOTES[this.room.mode]),
-          h("div", { class: "row" }, this.sizeSeg()),
-          h("div", { class: "row" }, h("button", { class: "btn btn--primary", type: "button", disabled: busy, onclick: () => this.host() }, "Create room")),
+          { class: "vs-mycode" },
+          h("span", { class: "label" }, "your friend code"),
+          h("button", { class: "vs-codechip", type: "button", title: "copy your friend link", onclick: () => this.copyFriendLink() }, this.data.fc),
+          h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => this.copyFriendLink() }, "Copy friend link"),
         ),
-        h(
-          "div",
-          { class: "vs-choice" },
-          h("div", { class: "label" }, "join a friend"),
-          h("div", { class: "row" }, this.codeInput),
-          h("div", { class: "row" }, h("button", { class: "btn", type: "button", disabled: busy, onclick: () => this.join(this.codeInput.value) }, "Join")),
-        ),
+        h("div", { class: "row" }, this.friendInput, h("button", { class: "btn btn--small", type: "button", onclick: () => this.addFriendTyped() }, "Add friend")),
       ),
-      (this.lobbyNote = h("p", { class: "vs-note", role: "status" }, this.note || (busy ? "Connecting…" : ""))),
+    );
+    add.addEventListener("toggle", () => (this.addOpen = add.open));
+    body.append(
+      // who is around comes first: a challenge is one press
+      h("section", { class: "vs-section vs-section--first" }, h("h2", { class: "sub-title" }, "Friends"), this.friendsEl, add),
       h(
-        "div",
+        "section",
         { class: "vs-section" },
-        h("div", { class: "label" }, "friends"),
-        this.friendsEl,
+        h("h2", { class: "sub-title" }, "New room"),
+        h("div", { class: "vs-pickrow" }, h("span", { class: "label" }, "kind"), this.modeSeg()),
+        h("p", { class: "hint-text vs-modenote" }, M.MODE_NOTES[this.room.mode]),
+        h("div", { class: "vs-pickrow" }, h("span", { class: "label" }, this.room.mode === "ladder" ? "climb" : "board"), this.sizeSeg()),
         h(
           "div",
-          { class: "vs-addfriend" },
-          h(
-            "div",
-            { class: "vs-mycode" },
-            h("span", { class: "label" }, "your friend code"),
-            h("button", { class: "vs-codechip", type: "button", title: "copy your friend link", onclick: () => this.copyFriendLink() }, this.data.fc),
-            h("button", { class: "btn btn--ghost btn--small", type: "button", onclick: () => this.copyFriendLink() }, "Copy friend link"),
-          ),
-          h("div", { class: "row" }, this.friendInput, h("button", { class: "btn btn--small", type: "button", onclick: () => this.addFriendTyped() }, "Add friend")),
+          { class: "vs-start" },
+          h("button", { class: "btn btn--primary", type: "button", disabled: busy, onclick: () => this.host() }, "Create room"),
+          h("span", { class: "vs-or" }, "or join one"),
+          this.codeInput,
+          h("button", { class: "btn", type: "button", disabled: busy, onclick: () => this.join(this.codeInput.value) }, "Join"),
         ),
+        (this.lobbyNote = h("p", { class: "vs-note", role: "status" }, this.note || (busy ? "Connecting…" : ""))),
       ),
     );
     this.renderFriends();
@@ -548,7 +581,7 @@ export class VersusView {
               return h(
                 "tr",
                 { "data-fc": f.fc },
-                h("td", { class: "vs-friend-name" }, h("span", { class: "vs-dot", "data-on": on ? "1" : null, title: on ? "online" : "offline" }), f.name || f.fc),
+                h("td", { class: "vs-friend-name" }, h("span", { class: "vs-dot", "data-on": on ? "1" : null, title: on ? "online" : "offline" }), avatarEl(cleanAvatar(f.av, { photos: false }), f.name || f.fc), f.name || f.fc),
                 h("td", { class: "tnum vs-friend-elo" }, f.elo != null ? f.elo : ""),
                 h("td", { class: "tnum vs-friend-rec" }, rec ? `${rec.w} won, ${rec.l} lost` : ""),
                 h(
@@ -566,7 +599,7 @@ export class VersusView {
       );
     }
     let state = "";
-    if (!this.prefs.online) state = "You are hidden: friends cannot see you or challenge you. Change it under Options.";
+    if (!this.prefs.online) state = "You are hidden: friends cannot see you or challenge you. Change it in Settings.";
     else if (p.state === "elsewhere") state = "Your friend code is already online in another window of Fifteen Press, so challenges arrive there.";
     else if (p.state === "failed") state = "Could not reach the friends service. Room codes still work.";
     if (state) el.append(h("p", { class: "hint-text vs-presence" }, state));
@@ -583,10 +616,9 @@ export class VersusView {
     const heads = new Map(D.rivals(this.data.log.filter((x) => x.k === "e")).map((r) => [r.id, r]));
     const rated = D.rateable(this.room);
     body.append(
-      h("p", { class: "hint-text vs-lede" }, "The app's own solver, played at set speeds. Always here, no connection needed. Your engine rating moves the way it would against people: a win over a weaker engine pays little, a win over a stronger one pays a lot. Only plain races are rated."),
-      h("div", { class: "row vs-enginebar" }, h("span", { class: "label" }, "kind"), this.modeSeg()),
-      h("p", { class: "hint-text vs-modenote" }, M.MODE_NOTES[this.room.mode]),
-      h("div", { class: "row vs-enginebar" }, h("span", { class: "label" }, this.room.mode === "ladder" ? "climb" : "board"), this.sizeSeg()),
+      h("div", { class: "vs-pickrow" }, h("span", { class: "label" }, "kind"), this.modeSeg()),
+      h("p", { class: "hint-text vs-modenote" }, M.MODE_NOTES[this.room.mode] + (rated ? " Rated against engines." : " Not rated: only a plain race moves your rating.")),
+      h("div", { class: "vs-pickrow" }, h("span", { class: "label" }, this.room.mode === "ladder" ? "climb" : "board"), this.sizeSeg()),
       h(
         "table",
         { class: "ledger vs-ladder" },
@@ -603,7 +635,7 @@ export class VersusView {
             return h(
               "tr",
               { class: b === level ? "is-me" : null, "data-bot": b.id },
-              h("td", null, b.name, b === level ? h("span", { class: "tag tag--spot vs-level" }, "your level") : null),
+              h("td", { class: "vs-friend-name" }, avatarEl(botAvatar(b), b.name), b.name, b === level ? h("span", { class: "tag tag--spot vs-level" }, "your level") : null),
               h("td", { class: "tnum" }, b.elo),
               h("td", { class: "tnum" }, this.aboutBot(b)),
               h("td", { class: "tnum" }, rec ? `${rec.w} to ${rec.l}` : ""),
@@ -827,28 +859,6 @@ export class VersusView {
       lineChart(chartEl, series, { height: 180, yMin: Math.floor((Math.min(...ys) - 20) / 50) * 50, yMax: Math.ceil((Math.max(...ys) + 20) / 50) * 50, xLabel: "rated rounds", xFmt: (v) => (Number.isInteger(v) ? String(v) : ""), title: "Rating after each rated round" });
       if (series.length > 1) chartEl.append(h("p", { class: "hint-text vs-chartkey" }, h("span", { style: { color: "var(--chart-a)" } }, "friends"), " and ", h("span", { style: { color: "var(--chart-b)" } }, "engines")));
     }
-  }
-
-  renderOptions(body) {
-    const set = (key) => (on) => {
-      this.prefs[key] = on;
-      D.save();
-      if (key === "online") {
-        if (on) this.presence.start();
-        else this.presence.stop();
-      }
-    };
-    body.append(
-      this.nameField(),
-      h(
-        "div",
-        { class: "vs-options" },
-        toggle("Race sounds", this.prefs.sounds, set("sounds"), "The countdown, a win, a loss, a friend arriving, a challenge. Tile clicks and volume follow Settings."),
-        toggle("Animations", this.prefs.fx, set("fx"), "The card that opens a match, griefs flying across, paper for a round and fireworks for a match. Stays off when motion is reduced."),
-        toggle("Show me online to friends", this.prefs.online, set("online"), "While the app is open, people who have your friend code can see you are here and challenge you. Off: room codes and engines still work."),
-      ),
-      h("p", { class: "hint-text vs-lede" }, "The kind of round, board size, match length, countdown and the extras (head start, time limit, hidden numbers, rated) are set by whoever makes the room, in the room itself. They are remembered for next time."),
-    );
   }
 
   setNote(text) {
@@ -1095,6 +1105,7 @@ export class VersusView {
       name: this.myName,
       fc: this.data.fc,
       elo: this.data.elo.friends,
+      av: publicAvatar(this.myAvatar()),
       N: this.N,
       room: this.role === "host" ? this.room : null,
       score: this.role === "host" ? { host: this.score.me, guest: this.score.opp } : null,
@@ -1199,6 +1210,7 @@ export class VersusView {
   lostFriend() {
     this.conn = null;
     this.abortRound();
+    this.endHold(false);
     this.readyMe = this.readyOpp = false;
     if (this.phase === "lobby" || this.phase === "opening") return;
     this.phase = "waiting";
@@ -1234,6 +1246,7 @@ export class VersusView {
 
   teardown(silent) {
     this.clearTimers();
+    this.endHold(false);
     if (this.closeFinale) this.closeFinale();
     this.closeFinale = null;
     engineCancel(OPT_LANE);
@@ -1278,14 +1291,14 @@ export class VersusView {
 
   raceBot(bot) {
     if (this.phase !== "lobby") return;
-    if (this.nameInput) this.readName();
-    else this.myName = this.myName || this.defaultName();
+    this.readName();
     this.resetSeat();
     this.role = "host";
     this.bot = bot;
     this.code = "";
     this.oppName = bot.name;
     this.oppElo = bot.elo;
+    this.oppAv = botAvatar(bot);
     // the engine sits on the other end of a line that never leaves this page
     this.conn = { open: true, bot: true, send: (msg) => this.botHears(msg), close() {} };
     this.round = null;
@@ -1319,11 +1332,13 @@ export class VersusView {
     this.bot = next;
     this.oppName = next.name;
     this.oppElo = next.elo;
+    this.oppAv = botAvatar(next);
     this.score = { me: 0, opp: 0 };
     this.rounds = [];
     this.round = null;
     this.game = null;
     this.matchOver = null;
+    this.unqueue(); // a loss to the last engine is still sat through, but a kept ready was for that one
     this.readyMe = this.readyOpp = false;
     this.hideVerdict();
     this.showIdleBoards();
@@ -1372,6 +1387,8 @@ export class VersusView {
         this.oppV = msg.v | 0 || 1;
         this.oppFc = D.isFriendCode(msg.fc) && msg.fc !== this.data.fc ? msg.fc : "";
         this.oppElo = this.oppV >= 2 && msg.elo != null ? D.cleanElo(msg.elo) : null;
+        // a pattern or a letter from the known set, whatever was sent. an older friend sends none and gets their letter
+        this.oppAv = cleanAvatar(msg.av, { photos: false });
         if (this.role === "guest") {
           // the host's options, with every extra it did not mention switched off (an older host knows none of them)
           const base = Object.assign({}, this.room, D.V4_OFF, D.V5_OFF);
@@ -1380,9 +1397,10 @@ export class VersusView {
         }
         if (this.oppFc) {
           const f = D.friend(this.oppFc);
-          if (f && (f.name !== this.oppName || f.elo !== this.oppElo)) {
+          if (f && (f.name !== this.oppName || f.elo !== this.oppElo || JSON.stringify(f.av || null) !== JSON.stringify(this.oppAv))) {
             f.name = this.oppName;
             if (this.oppElo != null) f.elo = this.oppElo;
+            f.av = this.oppAv;
             D.save();
           }
         }
@@ -1390,6 +1408,7 @@ export class VersusView {
         this.round = null;
         this.game = null;
         this.matchOver = null;
+        this.endHold(false);
         this.readyMe = this.readyOpp = false;
         this.phase = "idle";
         this.note = "";
@@ -1412,6 +1431,7 @@ export class VersusView {
       case "cfg":
         if (this.role === "guest" && this.phase === "idle") {
           this.room = D.cleanRoom(msg.room || { N: msg.N }, Object.assign({}, this.room, D.V4_OFF, D.V5_OFF));
+          this.unqueue();
           this.readyMe = this.readyOpp = false;
           this.round = null;
           this.game = null;
@@ -1454,6 +1474,7 @@ export class VersusView {
         } else if (!isBoard(msg.b, N)) break;
         r.opp.moves = msg.m | 0;
         r.opp.board = msg.b;
+        this.heldPowers(r);
         if (this.oppView && this.phase !== "countdown") this.oppView.set(msg.b, N);
         this.refreshOpp();
         this.refreshTrack();
@@ -1474,6 +1495,10 @@ export class VersusView {
         const r = this.round;
         const p = r && r.pw && msg.n === r.n ? r.pw.tiles.find((x) => x.tile === msg.pt) : null;
         if (!p || p.kind !== "shield" || r.pw.opp.has(p.tile)) break;
+        if (!M.powerEarned(p, r.opp.board, r.opp.moves)) {
+          this.holdPower(r, msg);
+          break;
+        }
         r.pw.opp.add(p.tile);
         r.pw.oppShield = true;
         this.oppWrap.classList.add("is-shielded");
@@ -1567,6 +1592,7 @@ export class VersusView {
       }
       case "score":
         if (this.role === "guest" && msg.score) {
+          this.unqueue();
           this.score = { me: msg.score.guest | 0, opp: msg.score.host | 0 };
           this.rounds = [];
           this.round = null;
@@ -1746,16 +1772,25 @@ export class VersusView {
     const to = rules.to;
 
     // score line: only rebuilt when something in it changed, so a point that just rolled in is left to finish
-    const key = [this.myName, opp, linked, this.score.me, this.score.opp, rated, this.myElo(), this.oppElo, to, !!this.bot].join("|");
+    const mine = this.myAvatar();
+    const key = [this.myName, opp, linked, this.score.me, this.score.opp, rated, this.myElo(), this.oppElo, to, !!this.bot, avKey(mine), avKey(this.oppAv), this.matchOver || ""].join("|");
     if (key !== this.scoreKey) {
       const was = this.shownScore;
+      // one round from the match, said in words for anyone with the animations off
+      const point1 = to >= 2 && !this.matchOver && (this.score.me === to - 1 || this.score.opp === to - 1);
       const point = (side) => h("b", { class: (this.score[side] > this.score[side === "me" ? "opp" : "me"] ? "is-up" : "") + (was && this.scoreKey && was[side] !== this.score[side] ? " vs-roll" : "") }, this.score[side]);
       this.myEloEl = h("small", { class: "vs-elo tnum" }, rated ? this.myElo() : "");
       clear(this.scoreEl).append(
-        h("span", { class: "vs-who" }, this.myName, this.myEloEl),
+        h("span", { class: "vs-who" }, avatarEl(mine, this.myName), this.myName, this.myEloEl),
         h("span", { class: "vs-points tnum" }, point("me"), h("i", null, ":"), point("opp")),
-        h("span", { class: "vs-who" }, linked || this.oppName ? opp : "waiting", rated && this.oppElo != null && (linked || this.oppName) ? h("small", { class: "vs-elo tnum" }, this.oppElo) : null),
-        to ? h("span", { class: "label vs-target" }, `first to ${to}`) : null,
+        h(
+          "span",
+          { class: "vs-who" },
+          linked || this.oppName ? avatarEl(cleanAvatar(this.oppAv, { photos: false }), opp) : null,
+          linked || this.oppName ? opp : "waiting",
+          rated && this.oppElo != null && (linked || this.oppName) ? h("small", { class: "vs-elo tnum" }, this.oppElo) : null,
+        ),
+        to ? h("span", { class: "label vs-target" }, `first to ${to}` + (point1 ? " · match point" : "")) : null,
       );
       this.scoreKey = key;
       this.shownScore = { me: this.score.me, opp: this.score.opp };
@@ -1799,23 +1834,35 @@ export class VersusView {
     }
 
     // buttons
-    const canReady = this.phase === "idle" && linked && !this.readyMe;
-    this.readyBtn.disabled = !canReady;
-    this.readyBtn.hidden = this.phase === "racing" || this.phase === "countdown";
-    const readyWord = this.readyMe ? "Ready" : this.matchOver ? "New match" : r ? "Next round" : "Ready";
-    clear(this.readyBtn).append(this.phase === "waiting" && this.role === "host" ? "Copy invite link" : readyWord, canReady ? h("kbd", null, "Space") : null);
-    if (this.phase === "waiting" && this.role === "host") {
-      this.readyBtn.disabled = false;
-      this.readyBtn.hidden = false;
-    }
+    this.paintReady();
     this.giveBtn.hidden = !(this.phase === "racing" && r && r.me.status === "solving" && r.mode !== "opt");
-    this.lineBtn.hidden = !(this.phase === "idle" && r && r.winner && r.mode === "opt" && r.opt && r.opt.line && !this.readyMe);
 
     this.renderModeBars();
     this.renderRoomOptions();
     this.refreshOpp();
     this.refreshTrack();
     this.renderHistory();
+  }
+
+  paintReady() {
+    if (!this.readyBtn) return;
+    const r = this.round;
+    const linked = !!(this.conn && this.conn.open);
+    const hold = this.phase === "idle" ? this.hold : null;
+    const canReady = this.phase === "idle" && linked && !this.readyMe && !(hold && hold.queued);
+    this.readyBtn.disabled = !canReady;
+    this.readyBtn.hidden = this.phase === "racing" || this.phase === "countdown";
+    const readyWord = this.readyMe ? "Ready" : this.matchOver ? "New match" : r ? "Next round" : "Ready";
+    if (hold) {
+      // a loss being sat through: the button counts it down, and a press now is kept for when it ends
+      const left = Math.max(1, Math.ceil((hold.until - performance.now()) / 1000));
+      clear(this.readyBtn).append(`${hold.queued ? "Ready" : readyWord} in ${left}`);
+    } else clear(this.readyBtn).append(this.phase === "waiting" && this.role === "host" ? "Copy invite link" : readyWord, canReady ? h("kbd", null, "Space") : null);
+    if (this.phase === "waiting" && this.role === "host") {
+      this.readyBtn.disabled = false;
+      this.readyBtn.hidden = false;
+    }
+    this.lineBtn.hidden = !(this.phase === "idle" && r && r.winner && r.mode === "opt" && r.opt && r.opt.line && !this.readyMe && !hold);
   }
 
   // the one line under the board that says where things stand
@@ -2141,6 +2188,7 @@ export class VersusView {
     const wasTo = this.rules.to;
     this.room = next;
     this.saveRoom();
+    this.unqueue();
     this.readyMe = this.readyOpp = false;
     if (keys.some((k) => k === "N" || k === "to" || k === "mode" || k === "from" || k === "top")) {
       this.round = null;
@@ -2273,6 +2321,7 @@ export class VersusView {
 
   resetScore() {
     if (this.role !== "host" || this.phase !== "idle") return;
+    this.unqueue();
     this.score = { me: 0, opp: 0 };
     this.rounds = [];
     this.round = null;
@@ -2289,6 +2338,13 @@ export class VersusView {
   pressReady() {
     if (this.phase === "waiting" && this.role === "host") return this.copyInvite();
     if (this.phase !== "idle" || this.readyMe || !(this.conn && this.conn.open)) return;
+    if (this.hold) {
+      if (!this.hold.queued) {
+        this.hold.queued = true;
+        this.paintReady();
+      }
+      return;
+    }
     this.readyMe = true;
     this.send({ t: "ready" });
     this.refresh();
@@ -2344,7 +2400,7 @@ export class VersusView {
       r.opp.stage = 0;
     }
     if (r.mode === "relay") r.relay = { swap: rules.swap, mate: botById(rules.mate) || BOTS[3], turn: "me", left: rules.swap };
-    if (r.mode === "power") r.pw = { tiles: M.powerTiles(seed, board, N), mine: new Set(), opp: new Set(), botTook: new Set(), shield: false, oppShield: false };
+    if (r.mode === "power") r.pw = { tiles: M.powerTiles(seed, board, N), mine: new Set(), opp: new Set(), botTook: new Set(), shield: false, oppShield: false, wait: [] };
     this.round = r;
     this.rounds.push(r);
     if (r.mode === "opt") this.optSearch(r, board, lead);
@@ -2363,6 +2419,7 @@ export class VersusView {
     this.game = game;
     game.on((type, data) => this.onGame(game, type, data));
     if (!this.view) this.renderRoom();
+    this.endHold(false);
     this.hideVerdict();
     this.clearRoundFx();
     const covered = !rules.peek;
@@ -2388,7 +2445,7 @@ export class VersusView {
     const mp = to >= 2 ? (this.score.me === to - 1 ? (this.score.opp === to - 1 ? "both" : "me") : this.score.opp === to - 1 ? "opp" : "") : "";
     if (mp) {
       r.matchPoint = mp;
-      this.roomRoot.dataset.mp = mp;
+      if (this.prefs.fx) this.roomRoot.dataset.mp = mp;
       this.sfx("matchpoint");
       if (this.prefs.fx) matchPoint(this.boardWrap, { who: mp, name: this.oppName || "Friend" });
     }
@@ -2705,9 +2762,12 @@ export class VersusView {
       this.later(() => this.sfx(match === "me" ? "fanfare" : "win"), 160);
     } else if (r.winner === "opp") {
       this.boardWrap.classList.add("is-lost");
+      const wait = M.lossHold(this.myName, match === "opp");
+      if (wait) this.startHold(r, wait, fx);
       if (fx) {
-        this.boardWave("vs-slump");
+        if (!wait) this.boardWave("vs-slump");
         ash(this.boardWrap);
+        if (wait) this.later(() => this.hold && this.hold.r === r && ash(this.boardWrap, { count: 18 }), Math.round(wait * 0.5));
       }
       if (match === "opp") this.later(() => this.sfx("matchlost"), 160);
       else if (!r.toldLoss) this.later(() => this.sfx("lose"), 160);
@@ -2715,6 +2775,89 @@ export class VersusView {
     if (fx && r.winner !== "draw") this.pointLands(r.winner);
     if (r.mode === "opt" && r.opt && r.opt.d > 0) this.later(() => this.sfx("reveal"), 700);
     if (match && fx) this.later(() => this.showFinale(r), 1100);
+  }
+
+  /**
+   * A loss is sat through. For `ms` the next round cannot be readied from this side: a fuse burns down over the
+   * board, its tiles go out one by one from the last to the first, and the button counts the seconds. Nothing
+   * here goes over the wire, so the other side just sees a player who has not pressed ready yet. Leaving still works.
+   */
+  startHold(r, ms, fx) {
+    this.endHold(false);
+    const now = performance.now();
+    const hold = { r, ms, from: now, until: now + ms, queued: false, raf: 0, shown: 0, lit: !fx };
+    this.hold = hold;
+    if (fx && this.view && this.view.board) {
+      const view = this.view;
+      const tiles = view.board.filter(Boolean).length;
+      // the last tile is out a little past the halfway mark, and it stays dark until the wait is over
+      this.boardWrap.style.setProperty("--vs-step", Math.max(12, Math.round((ms * 0.5) / Math.max(1, tiles))) + "ms");
+      for (const t of view.board) {
+        const el = t ? view.tiles.get(t) : null;
+        if (el) el.style.setProperty("--vs-o", tiles - t);
+      }
+      this.boardWrap.classList.add("vs-out");
+    }
+    const tick = (t) => {
+      if (this.hold !== hold) return;
+      const left = hold.until - t;
+      if (left <= 0) return this.endHold(true);
+      const fuse = this.fuseEl;
+      if (fuse && this.phase === "idle") {
+        fuse.hidden = false;
+        fuse.classList.remove("is-burning");
+        fuse.classList.add("is-hold");
+        fuse.style.transform = `scaleX(${(left / ms).toFixed(4)})`;
+      }
+      // a room drawn again in the middle of it comes back dark, without the tiles going out a second time
+      if (!hold.lit && this.boardWrap && !this.boardWrap.classList.contains("vs-out")) this.boardWrap.classList.add("vs-out", "is-dark");
+      const secs = Math.ceil(left / 1000);
+      if (secs !== hold.shown) {
+        hold.shown = secs;
+        this.paintReady();
+      }
+      hold.raf = requestAnimationFrame(tick);
+    };
+    hold.raf = requestAnimationFrame(tick);
+    // a window in the background gets no frames: the wait still ends on time
+    hold.timer = setTimeout(() => this.hold === hold && this.endHold(true), ms + 60);
+    this.paintReady();
+  }
+
+  // the room is not the one a kept ready was pressed for any more
+  unqueue() {
+    if (this.hold && this.hold.queued) {
+      this.hold.queued = false;
+      this.paintReady();
+    }
+  }
+
+  // over: the board comes back, and a ready pressed in the meantime goes out now. done is false when the room moved on by itself
+  endHold(done) {
+    const hold = this.hold;
+    if (!hold) return;
+    this.hold = null;
+    cancelAnimationFrame(hold.raf);
+    clearTimeout(hold.timer);
+    const fuse = this.fuseEl;
+    if (fuse) {
+      fuse.classList.remove("is-hold");
+      fuse.style.transform = "";
+      fuse.hidden = true;
+    }
+    const wrap = this.boardWrap;
+    if (wrap && wrap.classList.contains("vs-out")) {
+      wrap.classList.remove("vs-out", "is-dark");
+      if (done && this.prefs.fx && !motion.reduced) flash(wrap, "vs-relit", 240);
+    }
+    // the card over the window was only held up by the wait
+    if (hold.card && this.closeFinale) {
+      this.closeFinale();
+      this.closeFinale = null;
+    }
+    if (!done) return;
+    this.paintReady();
+    if (hold.queued && this.phase === "idle") this.pressReady();
   }
 
   // every tile of my board in turn, along the diagonal: lifting for a win, sagging for a loss
@@ -2756,7 +2899,9 @@ export class VersusView {
       target: r.rules.to,
       rating: r.delta != null && r.eloTo != null ? r.eloTo : null,
       onPip: (w, i) => this.sfx("pip", w, i),
+      lockMs: !won && this.hold && this.hold.r === r ? Math.max(0, this.hold.until - performance.now()) : 0,
     });
+    if (!won && this.hold && this.hold.r === r) this.hold.card = true;
     if (won) {
       finaleSky(this.roomRoot);
       confetti(this.roomRoot, { big: true });
@@ -2913,6 +3058,7 @@ export class VersusView {
     if (!pw || !r.g || this.phase !== "racing" || E.isSolved(game.board)) return;
     const home = M.powersHome(pw.tiles, game.board, pw.mine);
     if (!home.length) return;
+    this.flushProgress(); // the other side believes a bonus once it has seen the tile home
     for (const p of home) {
       pw.mine.add(p.tile);
       const el = this.view.tiles.get(p.tile);
@@ -2937,6 +3083,32 @@ export class VersusView {
     }
     this.markPowers(r);
     this.renderExtra(r, "power", true);
+  }
+
+  // a bonus claimed before the board that proves it: kept for a moment, one per tile
+  holdPower(r, msg) {
+    const pw = r.pw;
+    if (pw.wait.length >= 8 || pw.wait.some((w) => w.msg.pt === msg.pt)) return;
+    pw.wait.push({ msg, until: performance.now() + 1500 });
+    // their next board settles it. if none comes, it is settled here, so a hit always gets its answer
+    setTimeout(() => {
+      if (this.round === r) this.heldPowers(r);
+    }, 1600);
+  }
+
+  // their board has just changed: the claims that were waiting on it are settled
+  heldPowers(r) {
+    const pw = r.pw;
+    if (!pw || !pw.wait.length) return;
+    const now = performance.now();
+    const held = pw.wait;
+    pw.wait = [];
+    for (const w of held) {
+      const p = pw.tiles.find((x) => x.tile === w.msg.pt);
+      if (M.powerEarned(p, r.opp.board, r.opp.moves)) this.onData(w.msg);
+      else if (now < w.until) pw.wait.push(w);
+      else if (w.msg.t === "g") this.send({ t: "gr", n: r.n, id: w.msg.id | 0, ok: false, k: w.msg.k, why: "over" });
+    }
   }
 
   // the engine's marked tiles come home too
@@ -3001,7 +3173,7 @@ export class VersusView {
     const live = () => this.round === r && this.game === game && this.phase === "racing" && r.me.status === "solving";
     let line = null;
     try {
-      line = await mateLine(rel.mate, game.board, game.N);
+      line = await Promise.race([mateLine(rel.mate, game.board, game.N), new Promise((done) => setTimeout(() => done(null), 1500))]);
     } catch (e) {
       /* the room closed under it */
     }
@@ -3099,6 +3271,8 @@ export class VersusView {
       // a bonus tile's hit: each marked tile sends one, and only the kind it carries
       const p = r.pw.tiles.find((x) => x.tile === msg.pt);
       if (!p || p.kind !== kind.id || r.pw.opp.has(p.tile)) return answer(false, { why: "over" });
+      // a hit is believed once their board shows that tile home. one that got here first waits for the board
+      if (!M.powerEarned(p, r.opp.board, r.opp.moves)) return this.holdPower(r, msg);
       r.pw.opp.add(p.tile);
       this.markPowers(r);
       if (r.pw.shield) {

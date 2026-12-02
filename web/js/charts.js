@@ -168,6 +168,7 @@ export function lineChart(el, series, opts = {}) {
   const yMin = opts.yMin ?? Math.min(0, ...all.map((p) => p.y));
   const yMax = opts.yMax ?? Math.max(...all.map((p) => p.y)) * 1.05;
   const xs = scale(xMin, xMax, f.pad.l, f.pad.l + f.iw, opts.xTicks || 6);
+  if (opts.integerX !== false) xs.ticks = xs.ticks.filter((v) => Number.isInteger(v));
   const ys = scale(yMin, yMax, f.pad.t + f.ih, f.pad.t, 4);
   axes(f, xs, ys, opts);
   if (opts.title) f.svg.setAttribute("aria-label", opts.title);
