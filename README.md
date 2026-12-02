@@ -12,7 +12,7 @@ Nothing to download. This is the same game as the exe.
 ## Download
 
 1. Go to [Releases](../../releases/latest).
-2. Download `FifteenPress-portable-v5.8.1.exe`.
+2. Download `FifteenPress-portable-v5.10.0.exe`.
 3. Double-click it. There is nothing to install.
 
 Windows 10 or 11, 64-bit.
@@ -27,12 +27,32 @@ run it. In that case use "Run from source" below.
 
 ## What is in it
 
-- **1v1**: race a friend live on the same scramble. One of you makes a room and sends
+- **1v1**: play a friend live on the same scramble. One of you makes a room and sends
   the five letter code or the link, the other joins from the exe or the website. The
   board stays hidden through a countdown, you see each other's board move as you
-  solve, and the score carries from round to round. Whoever makes the room picks the
-  board size, a match length (first to 2, 3, 5 or 7), the countdown, whether the board
-  shows during it, and whether the rounds are rated.
+  solve, and the score carries from round to round. There are seven kinds of round:
+  - **Race**: first to solve it wins.
+  - **Grief**: a race with sabotage. You earn a charge every few seconds and spend it
+    to freeze the other board, spill ink over it, nail one of its tiles down or shove
+    it a few moves off course.
+  - **Optimal**: no speed needed. Find the shortest solution you can before the time
+    runs out, with free undo, and see how close you both got to the true shortest.
+  - **Fog**: a race where only the tiles next to the gap show their numbers.
+  - **Power-ups**: a race with bonus tiles on the board. Bring one home to earn a
+    freeze, ink, a nail, a shove or a shield that blocks the next one sent at you.
+  - **Ladder**: a climb through board sizes on one clock, from any size up to any
+    larger one (3x3 to 5x5, 4x4 to 8x8 and so on).
+  - **Relay**: you and an engine partner take turns on your board, swapping every
+    few moves, against the other pair.
+
+  Whoever makes the room picks the kind of round, the board (3x3 up to 10x10), a
+  match length (single rounds or first to anything up to 50), the countdown, and
+  extras: a head start for either side, a time limit, hidden numbers, how fast
+  charges arrive, and whether the rounds are rated. Only a plain race on level terms
+  changes ratings. One round from the match the board says so, and a match ends on
+  a full-window finale. A friend on an older version can join: the room falls back to
+  what their version knows (race, grief and optimal on 5.9, a plain race on 3x3 to
+  5x5 on 5.8) until they update.
 - **Friends**: every device has a friend code. Swap codes or friend links once, and
   after that you see who is online and challenge them with one press.
 - **Engines**: eleven engine opponents from 400 to 2500, always there and offline, for

@@ -9,10 +9,30 @@ export const ELO_K = 32;
 export const MAX_FRIENDS = 30;
 const MAX_LOG = 600;
 
-export const SIZES = [3, 4, 5];
-export const TARGETS = [0, 2, 3, 5, 7]; // first to this many rounds, 0 = single rounds
-export const LEADS = [3, 5, 10, 15]; // countdown seconds
+export const SIZES = [3, 4, 5, 6, 7, 8, 9, 10];
+export const SIZES_OLD = [3, 4, 5]; // all that 5.8 knows
+export const TARGETS = [0, 1, 2, 3, 5, 7, 10]; // the buttons: first to this many rounds, 0 = single rounds
+export const TARGETS_OLD = [0, 2, 3, 5, 7];
+export const MAX_TARGET = 50; // any whole number up to this can be typed in
+export const LEADS = [3, 5, 10, 15, 30]; // countdown seconds
+export const LEADS_V3 = [3, 5, 10, 15]; // all that 5.8.1 knows
 export const LEADS_OLD = [3, 5]; // all that 5.8.0 knows
+// 5.9: what kind of round it is, and the extras a room can switch on
+export const MODES = ["race", "grief", "opt", "fog", "power", "ladder", "relay"];
+export const MODES_V4 = ["race", "grief", "opt"]; // all that 5.9 knows
+export const OPT_SIZES = [3, 4]; // the boards the solver knows the true shortest answer for
+export const HEADS = [0, 2, 5, 10, 20, 30]; // head start, seconds
+export const CAPS = [0, 30, 60, 120, 300, 600]; // a round ends for anyone still solving after this many seconds, 0 = never
+export const PACES = ["slow", "normal", "fast"]; // how quickly grief charges arrive
+export const LIMITS = [30, 60, 120, 180, 300]; // seconds to find the shortest solution in
+// 5.10: a ladder climbs from `from` to `top`, a board at a time; in a relay the board changes hands every `swap` moves, and `mate` is the engine partner
+export const LADDER_FROM = [3, 4, 5, 6, 7, 8, 9];
+export const LADDER_TOP = [4, 5, 6, 7, 8, 9, 10];
+export const SWAPS = [5, 10, 20];
+export const MATES = ["wick", "lantern", "kiln", "furnace", "nova"];
+export const V5_OFF = { from: 3, top: 5, swap: 10, mate: "lantern" };
+// everything 5.9 added, switched off: what a room looks like to an older version
+export const V4_OFF = { mode: "race", hs: 0, hsFor: "guest", cap: 0, blind: false, pace: "normal", limit: 60 };
 
 function blank() {
   return {
@@ -23,7 +43,7 @@ function blank() {
     matches: { w: 0, l: 0 },
     friends: [],
     prefs: { sounds: true, fx: true, online: true },
-    room: { N: 4, to: 0, lead: 3, peek: true, rated: true },
+    room: Object.assign({ N: 4, to: 0, lead: 3, peek: true, rated: true }, V4_OFF, V5_OFF),
     rev: 1, // 1 = 5.8.1: the board is on show during the countdown unless it was turned off since
   };
 }
@@ -66,11 +86,50 @@ export function cleanRoom(room, base) {
   const out = Object.assign({}, base || blank().room);
   if (!room || typeof room !== "object") return out;
   if (SIZES.includes(room.N)) out.N = room.N;
-  if (TARGETS.includes(room.to)) out.to = room.to;
+  if (Number.isInteger(room.to) && room.to >= 0 && room.to <= MAX_TARGET) out.to = room.to;
   if (LEADS.includes(room.lead)) out.lead = room.lead;
   if (typeof room.peek === "boolean") out.peek = room.peek;
   if (typeof room.rated === "boolean") out.rated = room.rated;
+  if (MODES.includes(room.mode)) out.mode = room.mode;
+  if (HEADS.includes(room.hs)) out.hs = room.hs;
+  if (room.hsFor === "host" || room.hsFor === "guest") out.hsFor = room.hsFor;
+  if (CAPS.includes(room.cap)) out.cap = room.cap;
+  if (typeof room.blind === "boolean") out.blind = room.blind;
+  if (PACES.includes(room.pace)) out.pace = room.pace;
+  if (LIMITS.includes(room.limit)) out.limit = room.limit;
+  if (LADDER_FROM.includes(room.from)) out.from = room.from;
+  if (LADDER_TOP.includes(room.top)) out.top = room.top;
+  if (SWAPS.includes(room.swap)) out.swap = room.swap;
+  if (MATES.includes(room.mate)) out.mate = room.mate;
+  // a climb goes up: at least two boards
+  if (out.top <= out.from) out.top = out.from + 1;
+  // the shortest solution is only known for the small boards
+  if (out.mode === "opt" && !OPT_SIZES.includes(out.N)) out.N = 4;
   return out;
+}
+
+const nearest = (list, x) => list.reduce((best, v) => (Math.abs(v - x) < Math.abs(best - x) ? v : best), list[0]);
+
+/** The same room, cut down to what a friend on 5.8 can play. */
+export function oldRoom(room) {
+  return Object.assign({}, room, V4_OFF, V5_OFF, {
+    N: SIZES_OLD.includes(room.N) ? room.N : 5,
+    to: TARGETS_OLD.includes(room.to) ? room.to : nearest(TARGETS_OLD.slice(1), room.to),
+    lead: LEADS_V3.includes(room.lead) ? room.lead : 15,
+  });
+}
+
+/** The same room, cut down to what a friend on 5.9 can play: its three kinds of round. */
+export function v4Room(room) {
+  return Object.assign({}, room, V5_OFF, { mode: MODES_V4.includes(room.mode) ? room.mode : "race" });
+}
+
+/** The board a round starts on: a ladder starts at the bottom of its climb. */
+export const firstBoard = (room) => (room.mode === "ladder" ? room.from : room.N);
+
+/** Do rounds in this room count for the ratings? Only a plain race on level terms does. */
+export function rateable(room) {
+  return room.mode === "race" && !room.hs && !room.blind;
 }
 
 export function load() {
@@ -128,7 +187,9 @@ export function eloDelta(mine, theirs, score) {
 
 /**
  * Log one finished round.
- * race: { kind: "friends"|"engine", opp, id, N, result: "w"|"l"|"d", ms, oppMs, moves, oppElo, rated }
+ * race: { kind: "friends"|"engine", opp, id, N, result: "w"|"l"|"d", ms, oppMs, moves, oppElo, rated,
+ *         mode: "race"|"grief"|"opt", oppMoves, optimal, held }
+ * In an optimal round ms and oppMs are 0 and moves / oppMoves are the two solution lengths.
  * Returns { delta, rating } (delta 0 when the round was not rated).
  */
 export function recordRace(race) {
@@ -141,7 +202,7 @@ export function recordRace(race) {
     d.elo[kind] = cleanElo(d.elo[kind] + delta);
     d.peak[kind] = Math.max(d.peak[kind], d.elo[kind]);
   }
-  d.log.push({
+  const row = {
     t: Date.now(),
     k: kind === "engine" ? "e" : "f",
     o: cleanName(race.opp) || "Friend",
@@ -153,7 +214,20 @@ export function recordRace(race) {
     m: race.moves | 0,
     d: delta,
     e: race.rated ? d.elo[kind] : null,
-  });
+  };
+  // 5.9: only written when they say something, so a plain race row is the same as it always was
+  if (race.mode === "grief") row.md = "g";
+  else if (race.mode === "fog") row.md = "f";
+  else if (race.mode === "power") row.md = "p";
+  else if (race.mode === "ladder") row.md = "l"; // N is the top board of the climb
+  else if (race.mode === "relay") row.md = "y";
+  else if (race.mode === "opt") {
+    row.md = "o";
+    row.om = race.oppMoves | 0;
+    if (race.optimal > 0) row.op = race.optimal | 0;
+  }
+  if (race.held > 0) row.hs = race.held | 0; // I sat out this many seconds of a head start
+  d.log.push(row);
   if (d.log.length > MAX_LOG) d.log.splice(0, d.log.length - MAX_LOG);
   save();
   return { delta, rating: d.elo[kind] };
@@ -209,6 +283,9 @@ const median = (xs) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
+// a time that stands as a solve time: a race or a grief round on level terms, not fog, a ladder or a shared board
+const timed = (x) => x.ms > 0 && (!x.md || x.md === "g") && !x.hs;
+
 /** Totals for a set of log rows. */
 export function tally(rows) {
   const out = { n: rows.length, w: 0, l: 0, d: 0, best: 0, mean: 0, median: 0, tps: 0, streak: 0, bestStreak: 0 };
@@ -226,7 +303,7 @@ export function tally(rows) {
       else out.d++;
       run = 0;
     }
-    if (x.ms > 0) {
+    if (timed(x)) {
       times.push(x.ms);
       if (x.m > 0) {
         moves += x.m;
@@ -258,7 +335,27 @@ export function rivals(rows) {
     if (x.r === "w") r.w++;
     else if (x.r === "l") r.l++;
     else r.d++;
-    if (x.ms > 0 && (!r.best || x.ms < r.best)) r.best = x.ms;
+    if (timed(x) && (!r.best || x.ms < r.best)) r.best = x.ms;
   }
   return [...map.values()].sort((a, b) => b.last - a.last);
+}
+
+const MODE_OF = { g: "grief", o: "opt", f: "fog", p: "power", l: "ladder", y: "relay" };
+export const modeOf = (row) => MODE_OF[row.md] || "race";
+
+/** Optimal rounds: how close to the shortest solution, on the rounds where it was known. */
+export function optTally(rows) {
+  const out = { n: 0, known: 0, over: 0, perfect: 0, best: null };
+  for (const x of rows) {
+    if (x.md !== "o") continue;
+    out.n++;
+    if (!(x.m > 0) || !(x.op > 0)) continue;
+    out.known++;
+    const over = x.m - x.op;
+    out.over += over;
+    if (over <= 0) out.perfect++;
+    if (out.best == null || over < out.best) out.best = over;
+  }
+  out.mean = out.known ? out.over / out.known : 0;
+  return out;
 }
