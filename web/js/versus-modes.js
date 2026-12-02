@@ -8,7 +8,7 @@ export const MODE_NAMES = { race: "Race", grief: "Grief", opt: "Optimal", fog: "
 export const MODE_NOTES = {
   race: "Same scramble, fastest solve takes the round.",
   grief: "A race with sabotage. You earn a charge every few seconds: spend it to freeze, ink, nail or shove the other board.",
-  opt: "No speed needed. Find the shortest solution you can before the time runs out. Undo and reset are free, fewest moves wins.",
+  opt: "No speed needed. Find the shortest solution you can before the time runs out. Undo and reset are free, fewest moves wins. On a tie, whoever locked in first.",
   fog: "A race in the dark. Only the tiles beside the gap show their numbers, so use the inspection to memorise what you can.",
   power: "A race where some tiles carry a bonus. Slide one home to set it off: freeze, ink, nail or shove the other board, or a shield for your own.",
   ladder: "One clock, a climb of boards: solve the smallest, then the next size up, and on to the top, back to back. First to finish the climb takes the round.",
@@ -144,7 +144,7 @@ export function callRound(mode, a, b) {
     if (a.status === "solving" || b.status === "solving") return null;
     if (a.status === "done" && b.status === "done") {
       if (a.moves !== b.moves) return a.moves < b.moves ? "host" : "guest";
-      // the same length: whoever found it first
+      // the same length: whoever locked in first (see optStamp for what ms holds)
       return a.ms < b.ms ? "host" : b.ms < a.ms ? "guest" : "draw";
     }
     if (a.status === "done") return "host";
@@ -164,6 +164,16 @@ export function callRound(mode, a, b) {
 }
 
 /* ---------- optimal ---------- */
+
+/**
+ * The time an optimal answer stands at, which settles two answers of the same length. Locking in is the decision,
+ * so it is the moment of the lock, not the moment the solution was found. An answer the clock took in, with no
+ * lock, comes after every locked one, and two of those stand in the order they were found.
+ */
+export function optStamp(locked, lockMs, foundMs, limitMs) {
+  const at = (v) => Math.max(1, Math.round(v) || 0);
+  return locked ? Math.min(at(lockMs), limitMs) : limitMs + at(foundMs);
+}
 
 /** Is a new solution better than the best so far? Shorter wins; the first of two equals stands. */
 export const betterAttempt = (len, best) => best == null || len < best;
