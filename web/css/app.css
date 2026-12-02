@@ -4407,3 +4407,666 @@ td.act {
     display: none;
   }
 }
+
+/* 1v1, 5.9: the kinds of round (race, grief, optimal), the bigger room options, and the motion that goes with them.
+   Every class still starts with vs-. Anything that moves is switched off again at the foot of this block
+   for .motion-reduced: the state it shows stays, the travel goes. */
+.vs-room,
+.vs-lobby {
+  --vs-ice: #a9dcff;
+}
+.vs-modenote {
+  max-width: 46ch;
+  min-height: 36px;
+  margin: -4px 0 0;
+  line-height: 1.5;
+}
+.vs-enginebar + .vs-modenote {
+  margin: -8px 0 16px;
+}
+.vs-grief[hidden],
+.vs-optbar[hidden],
+.vs-track[hidden],
+.vs-fuse[hidden] {
+  display: none;
+}
+
+/* room options: more of them, so the rarely touched ones fold away */
+.vs-optrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+input.vs-num {
+  width: 60px;
+  min-height: 28px;
+  padding: 0 4px;
+  font-size: 12px;
+  text-align: center;
+}
+.vs-more {
+  margin-top: 4px;
+}
+.vs-morebody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.vs-room[data-mode="opt"] .vs-ticket {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.vs-beststat .figure {
+  color: var(--spot);
+  min-width: 2ch;
+  text-align: right;
+}
+
+/* the race line: a marker each, sliding right as tiles reach home */
+.vs-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -14px;
+  height: 12px;
+  z-index: 3;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.vs-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--rule);
+}
+.vs-track::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ink-3);
+}
+.vs-track i {
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(calc(var(--p, 0) * (100cqw - 10px)));
+  transition: transform 180ms var(--ease-out);
+}
+.vs-track-me {
+  background: var(--spot);
+}
+.vs-track-opp {
+  background: var(--paper);
+  border: 1px solid var(--ink-2);
+}
+.vs-track-opp.is-home {
+  background: var(--ink-2);
+}
+
+/* the line that burns down along the top of the board: the countdown, or the time left on an optimal round */
+.vs-fuse {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -5px;
+  height: 2px;
+  z-index: 3;
+  background: var(--spot);
+  transform-origin: 0 50%;
+  pointer-events: none;
+}
+.vs-fuse.is-burning {
+  animation: vs-drain linear both;
+}
+@keyframes vs-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* grief: charges on the left, the four things to spend them on to the right */
+.vs-grief {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.vs-pips {
+  display: flex;
+  gap: 4px;
+}
+.vs-pip {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--rule);
+  overflow: hidden;
+}
+.vs-pip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--spot);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+}
+.vs-pip.is-full {
+  border-color: var(--spot);
+}
+.vs-pip.is-full::before {
+  transform: none;
+}
+/* the one that is filling: its length and how far in it is are set on the element (see renderGrief) */
+.vs-pip.is-charging::before {
+  opacity: 0.45;
+  animation: vs-fill linear both;
+  animation-duration: inherit;
+  animation-delay: inherit;
+}
+.vs-pip.is-new {
+  animation: vs-pop 260ms var(--ease-out);
+}
+@keyframes vs-fill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes vs-pop {
+  from {
+    scale: 1.6;
+  }
+}
+.vs-gbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.vs-grief > .btn {
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+/* a row with nothing showing in it takes no room */
+.vs-actions:not(:has(> button:not([hidden]))) {
+  display: none;
+}
+.vs-gbtn {
+  --vs-tone: var(--spot);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-bottom: 2px solid var(--vs-tone);
+  background: transparent;
+  color: var(--ink);
+  font: 400 12px/1 var(--ui);
+  text-transform: lowercase;
+  cursor: pointer;
+  transition:
+    border-color 150ms var(--ease-out),
+    opacity 150ms var(--ease-out),
+    scale 120ms var(--ease-out);
+}
+.vs-gbtn[data-k="freeze"] {
+  --vs-tone: var(--vs-ice);
+}
+.vs-gbtn[data-k="ink"] {
+  --vs-tone: var(--ink-c);
+}
+.vs-gbtn[data-k="nail"] {
+  --vs-tone: var(--alert);
+}
+.vs-gbtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.vs-gbtn:not(:disabled):active {
+  scale: 0.97;
+}
+@media (hover: hover) and (pointer: fine) {
+  .vs-gbtn:not(:disabled):hover {
+    border-color: var(--vs-tone);
+  }
+}
+.vs-room[data-mode="grief"] .vs-opp-board .tile {
+  cursor: crosshair;
+}
+
+/* a freeze: ice over the whole board, cracked, with a cold edge */
+.vs-board.is-frozen .chase::after,
+.vs-opp-board.is-frozen .chase::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(128deg, transparent 0 45.6%, color-mix(in srgb, var(--vs-ice) 70%, transparent) 46% 46.5%, transparent 46.9%),
+    linear-gradient(62deg, transparent 0 29.6%, color-mix(in srgb, var(--vs-ice) 55%, transparent) 30% 30.4%, transparent 30.8%),
+    linear-gradient(-74deg, transparent 0 61.6%, color-mix(in srgb, var(--vs-ice) 55%, transparent) 62% 62.4%, transparent 62.8%),
+    radial-gradient(ellipse at center, color-mix(in srgb, var(--vs-ice) 12%, transparent) 30%, color-mix(in srgb, var(--vs-ice) 44%, transparent) 100%);
+  box-shadow: inset 0 0 0 2px var(--vs-ice);
+  animation: vs-frost 240ms var(--ease-out);
+}
+.is-frozen .tile .num {
+  color: var(--vs-ice);
+}
+@keyframes vs-frost {
+  from {
+    opacity: 0;
+    scale: 1.05;
+  }
+}
+
+/* ink: every tile floods from one corner, each a moment apart, and its number goes under */
+.is-inked .tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ink-c);
+  transform-origin: 20% 15%;
+  animation: vs-ink 280ms var(--vs-d, 0ms) both var(--ease-out);
+}
+@keyframes vs-ink {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+}
+
+/* a nail: the tile wears a red line and the head of the nail, and a bar along its foot runs out as the nail works loose */
+.tile.is-nailed {
+  z-index: 1;
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.05) var(--alert);
+  animation: vs-nailed 240ms var(--ease-out);
+}
+.tile.is-nailed::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  width: 14%;
+  height: 14%;
+  margin-left: -7%;
+  background: var(--alert);
+  animation: vs-nail-drop 220ms var(--ease-out) both;
+}
+.tile.is-nailed::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 8%;
+  background: var(--alert);
+  transform-origin: 0 50%;
+  animation: vs-drain var(--vs-ms, 5000ms) linear both;
+}
+@keyframes vs-nailed {
+  35% {
+    translate: 0 4%;
+  }
+}
+@keyframes vs-nail-drop {
+  from {
+    transform: translateY(-220%) scale(1.8);
+    opacity: 0;
+  }
+}
+
+/* sitting out a head start */
+.vs-board.is-held .chase,
+.vs-opp-board.is-held .chase {
+  opacity: 0.5;
+}
+
+/* small one shot reactions: a count going by, a move refused, a hit taken, a hit that bounced */
+.vs-beat {
+  animation: vs-beat 300ms var(--ease-out);
+}
+@keyframes vs-beat {
+  from {
+    scale: 1.2;
+  }
+}
+.vs-shake {
+  animation: vs-shake 200ms var(--ease-out);
+}
+@keyframes vs-shake {
+  25% {
+    translate: -4px 0;
+  }
+  75% {
+    translate: 3px 0;
+  }
+}
+.vs-jolt {
+  animation: vs-jolt 240ms var(--ease-out);
+}
+@keyframes vs-jolt {
+  30% {
+    translate: 0 6px;
+  }
+  65% {
+    translate: 0 -2px;
+  }
+}
+.vs-blocked {
+  animation: vs-blocked 400ms var(--ease-out);
+}
+@keyframes vs-blocked {
+  30% {
+    outline: 2px solid var(--ink-3);
+    outline-offset: 3px;
+  }
+  to {
+    outline: 2px solid transparent;
+    outline-offset: 8px;
+  }
+}
+
+/* a grief on its way across the window, and the ring where it lands */
+.vs-streak {
+  position: fixed;
+  z-index: 66;
+  height: 4px;
+  margin-top: -2px;
+  pointer-events: none;
+  transform-origin: 100% 50%;
+  background: linear-gradient(90deg, transparent, var(--vs-tone));
+}
+.vs-streak::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  top: -3px;
+  width: 10px;
+  height: 10px;
+  background: var(--vs-tone);
+}
+.vs-ring {
+  position: fixed;
+  z-index: 66;
+  border: 2px solid var(--vs-tone);
+  pointer-events: none;
+}
+
+/* the card that opens a match: two names come in from either side and meet over the board */
+.vs-card {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  pointer-events: none;
+  transition: opacity 260ms var(--ease-out);
+  animation: vs-fade 160ms var(--ease-out);
+}
+.vs-card.is-leaving {
+  opacity: 0;
+}
+.vs-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 16px;
+  width: 100%;
+  padding: 0 16px;
+}
+.vs-card-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.vs-card-side b {
+  font: 400 clamp(22px, 4.4vh, 36px)/1.15 var(--display);
+  font-variation-settings:
+    "SOFT" 100,
+    "opsz" 144;
+  letter-spacing: -0.02em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-card-side small {
+  font: 400 14px/1 var(--figures);
+  color: var(--ink-3);
+}
+.vs-card-me {
+  align-items: flex-end;
+  text-align: right;
+  animation: vs-from-left 420ms var(--ease-out) both;
+}
+.vs-card-opp {
+  align-items: flex-start;
+  animation: vs-from-right 420ms var(--ease-out) both;
+}
+.vs-card-x {
+  font: italic 400 20px/1 var(--display);
+  color: var(--spot);
+  animation: vs-stamp 300ms 260ms var(--ease-out) both;
+}
+.vs-card-words {
+  padding: 0 16px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--ink-3);
+  animation: vs-fade 300ms 420ms var(--ease-out) both;
+}
+@keyframes vs-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vs-from-left {
+  from {
+    transform: translateX(-40%);
+    opacity: 0;
+  }
+}
+@keyframes vs-from-right {
+  from {
+    transform: translateX(40%);
+    opacity: 0;
+  }
+}
+@keyframes vs-stamp {
+  from {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+/* the call on a round: the band opens from its middle, the word is set a letter at a time, the rest follows */
+.vs-verdict {
+  overflow: hidden;
+  animation: none;
+}
+.vs-verdict.is-in {
+  animation: vs-band 280ms var(--ease-out) both;
+}
+@keyframes vs-band {
+  from {
+    clip-path: inset(50% 0);
+  }
+  to {
+    clip-path: inset(0 0);
+  }
+}
+.vs-letter {
+  display: inline-block;
+  animation: vs-letter 340ms calc(120ms + var(--i) * 28ms) var(--ease-out) both;
+}
+@keyframes vs-letter {
+  from {
+    transform: translateY(55%);
+    opacity: 0;
+  }
+}
+.vs-verdict.is-in > :not(.vs-verdict-word) {
+  animation: vs-rise 300ms 420ms var(--ease-out) both;
+}
+@keyframes vs-rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+.vs-verdict.is-match .vs-verdict-word {
+  font-size: clamp(36px, 7vh, 60px);
+}
+/* a match won: one pass of lamp light across the band */
+.vs-verdict.is-match.is-in[data-tone="good"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 38%, color-mix(in srgb, var(--spot) 24%, transparent) 50%, transparent 62%);
+  transform: translateX(-100%);
+  animation: vs-sweep 900ms 360ms var(--ease-out) both;
+  pointer-events: none;
+}
+@keyframes vs-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+/* a point going up */
+.vs-points b {
+  display: inline-block;
+}
+.vs-points b.vs-roll {
+  animation: vs-roll 420ms var(--ease-out);
+}
+@keyframes vs-roll {
+  from {
+    transform: translateY(70%);
+    opacity: 0;
+  }
+  50% {
+    color: var(--spot);
+  }
+}
+
+/* optimal: the controls under the board, and the three lengths side by side once the round is called */
+.vs-optbar {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.vs-optbar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.vs-optbars {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 340px);
+  margin-top: 8px;
+}
+.vs-optrow-bar {
+  display: grid;
+  grid-template-columns: 9ch minmax(0, 1fr) minmax(3ch, auto);
+  align-items: center;
+  gap: 10px;
+}
+.vs-optrow-bar .label {
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-optbar-track {
+  height: 8px;
+  background: var(--paper-3);
+}
+.vs-optbar-track i {
+  display: block;
+  width: calc(var(--w, 0) * 100%);
+  height: 100%;
+  background: var(--ink-3);
+  transform-origin: 0 50%;
+  animation: vs-grow 520ms calc(320ms + var(--i, 0) * 120ms) var(--ease-out) both;
+}
+.vs-optrow-bar.is-win .vs-optbar-track i {
+  background: var(--ink);
+}
+.vs-optrow-bar.is-opt .vs-optbar-track i {
+  background: var(--spot);
+}
+/* the solver ran out of time: this is only the least the shortest could be */
+.vs-optrow-bar.is-bound .vs-optbar-track i {
+  opacity: 0.5;
+}
+.vs-optrow-bar b {
+  font: 400 14px/1 var(--figures);
+  text-align: right;
+  white-space: nowrap;
+}
+.vs-optrow-bar.is-opt b {
+  color: var(--spot);
+}
+.vs-optbars.is-still .vs-optbar-track i {
+  animation: none;
+}
+@keyframes vs-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* motion reduced: nothing travels. Ice, ink, a nail and the result are still there, they just arrive at once */
+.motion-reduced .vs-track i {
+  transition: none;
+}
+.motion-reduced .vs-pip.is-new,
+.motion-reduced .vs-beat,
+.motion-reduced .vs-shake,
+.motion-reduced .vs-jolt,
+.motion-reduced .vs-card,
+.motion-reduced .vs-card *,
+.motion-reduced .vs-verdict.is-in,
+.motion-reduced .vs-verdict.is-in > *,
+.motion-reduced .vs-verdict::after,
+.motion-reduced .vs-letter,
+.motion-reduced .vs-points b.vs-roll,
+.motion-reduced .vs-optbar-track i,
+.motion-reduced .is-frozen .chase::after,
+.motion-reduced .is-inked .tile::after,
+.motion-reduced .tile.is-nailed,
+.motion-reduced .tile.is-nailed::before {
+  animation: none;
+}
+@media (max-width: 620px) {
+  .vs-grief {
+    justify-content: flex-start;
+  }
+  .vs-gbtn kbd,
+  .vs-optbar kbd {
+    display: none;
+  }
+}

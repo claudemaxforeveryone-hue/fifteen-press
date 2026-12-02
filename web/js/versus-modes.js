@@ -1,0 +1,177 @@
+// The rules of the three kinds of 1v1 round, kept apart from the page so they can be tested on their own.
+//   race  : first to solve the scramble
+//   grief : a race where each player earns charges and spends them on getting in the other's way
+//   opt   : no race at all. Fewest moves inside the time limit, measured against the true shortest solution
+const E = (typeof window !== "undefined" ? window : globalThis).FifteenEngine;
+
+export const MODE_NAMES = { race: "Race", grief: "Grief", opt: "Optimal" };
+export const MODE_NOTES = {
+  race: "Same scramble, fastest solve takes the round.",
+  grief: "A race with sabotage. You earn a charge every few seconds: spend it to freeze, ink, nail or shove the other board.",
+  opt: "No speed needed. Find the shortest solution you can before the time runs out. Undo and reset are free, fewest moves wins.",
+};
+
+/* ---------- grief ---------- */
+
+// ms is how long it lasts on the board it hits. key is the keyboard key that fires it.
+export const GRIEFS = [
+  { id: "freeze", name: "Freeze", key: "z", ms: 1600, note: "Their board locks solid" },
+  { id: "ink", name: "Ink", key: "x", ms: 4000, note: "Ink floods their numbers" },
+  { id: "nail", name: "Nail", key: "c", ms: 5000, note: "Pins one tile in place. Click a tile on their board to choose it" },
+  { id: "shove", name: "Shove", key: "v", ms: 0, note: "Knocks a few of their tiles out of line" },
+];
+export const griefById = (id) => GRIEFS.find((g) => g.id === id) || null;
+export const MAX_CHARGES = 3;
+export const IMMUNE_MS = 1200; // after a hit wears off, nothing lands for this long
+const CHARGE_S = [0, 0, 0, 3, 5, 8, 12, 16, 21, 27, 33]; // seconds per charge by board size, at the normal pace
+const PACE = { slow: 1.6, normal: 1, fast: 0.6 };
+
+/** Milliseconds between charges. */
+export function chargeEvery(N, pace) {
+  return Math.round((CHARGE_S[N] || 33) * 1000 * (PACE[pace] || 1));
+}
+
+/** One player's charges. They arrive on the clock, the first after half an interval, and the clock stops while full. */
+export class Charger {
+  constructor(every, start) {
+    this.every = every;
+    this.n = 0;
+    this.nextAt = start + every / 2;
+  }
+  /** Bank whatever has arrived by `now`. Returns how many were gained. */
+  tick(now) {
+    let gained = 0;
+    while (this.n < MAX_CHARGES && now >= this.nextAt) {
+      this.n++;
+      gained++;
+      this.nextAt += this.every;
+    }
+    if (this.n >= MAX_CHARGES) this.nextAt = Infinity;
+    return gained;
+  }
+  spend(now) {
+    if (this.n < 1) return false;
+    if (this.n >= MAX_CHARGES) this.nextAt = now + this.every;
+    this.n--;
+    return true;
+  }
+  /** A shot that did not land comes back. */
+  refund() {
+    if (this.n >= MAX_CHARGES) return;
+    this.n++;
+    if (this.n >= MAX_CHARGES) this.nextAt = Infinity;
+  }
+  /** How far along the next charge is, 0 to 1. */
+  progress(now) {
+    if (this.n >= MAX_CHARGES) return 1;
+    return Math.max(0, Math.min(1, 1 - (this.nextAt - now) / this.every));
+  }
+}
+
+/**
+ * The moves a shove makes: a short random walk of the gap that never steps straight back and never
+ * leaves the board solved. Returns the directions (the way the gap travels).
+ */
+export function shoveMoves(board, N, count, rnd = Math.random) {
+  const b = board.slice();
+  const out = [];
+  let prev = -1;
+  for (let i = 0; i < count; i++) {
+    const blank = b.indexOf(0);
+    const dirs = [0, 1, 2, 3].filter((d) => d !== E.INV[prev] && E.neighbor(blank, d, N) >= 0);
+    if (!dirs.length) break;
+    let dir = dirs[Math.floor(rnd() * dirs.length)];
+    E.applyMove(b, N, dir);
+    if (E.isSolved(b) && dirs.length > 1) {
+      // a shove is never a gift: take another way
+      E.applyMove(b, N, E.INV[dir]);
+      dir = dirs.find((d) => d !== dir);
+      E.applyMove(b, N, dir);
+    }
+    out.push(dir);
+    prev = dir;
+  }
+  if (E.isSolved(b) && out.length) out.pop();
+  return out;
+}
+export const shoveCount = (N) => Math.min(8, N + 1);
+
+/** The tile a nail lands on when none was picked: one beside the gap, out of place if there is one. */
+export function nailTarget(board, N, rnd = Math.random) {
+  const blank = board.indexOf(0);
+  const near = [0, 1, 2, 3].map((d) => E.neighbor(blank, d, N)).filter((c) => c >= 0);
+  const away = near.filter((c) => board[c] !== c + 1);
+  const pool = away.length ? away : near;
+  return board[pool[Math.floor(rnd() * pool.length)]];
+}
+
+/* ---------- calling a round ---------- */
+
+/**
+ * Who took the round, from the host's side. a is the host, b the guest:
+ * { status: "solving"|"done"|"dnf", ms, moves, passed }.
+ * Returns "host", "guest", "draw", or null while it is still open.
+ */
+export function callRound(mode, a, b) {
+  if (mode === "opt") {
+    // nobody is called until both have stopped: the clock ran out or they locked in
+    if (a.status === "solving" || b.status === "solving") return null;
+    if (a.status === "done" && b.status === "done") {
+      if (a.moves !== b.moves) return a.moves < b.moves ? "host" : "guest";
+      // the same length: whoever found it first
+      return a.ms < b.ms ? "host" : b.ms < a.ms ? "guest" : "draw";
+    }
+    if (a.status === "done") return "host";
+    if (b.status === "done") return "guest";
+    return "draw";
+  }
+  if (a.status === "done" && b.status === "done") return a.ms < b.ms ? "host" : b.ms < a.ms ? "guest" : "draw";
+  if (a.status === "dnf" && b.status === "dnf") return "draw";
+  if (a.status === "dnf") return "guest";
+  if (b.status === "dnf") return "host";
+  if (a.status === "done" && b.passed) return "host";
+  if (b.status === "done" && a.passed) return "guest";
+  return null;
+}
+
+/* ---------- optimal ---------- */
+
+/** Is a new solution better than the best so far? Shorter wins; the first of two equals stands. */
+export const betterAttempt = (len, best) => best == null || len < best;
+
+/** How an optimal result reads: "58 moves, 6 over". */
+export function overWords(len, optimal, exact) {
+  if (!(len > 0)) return "no solution";
+  if (!(optimal > 0)) return `${len} moves`;
+  const over = len - optimal;
+  if (!exact) return `${len} moves`;
+  return over <= 0 ? `${len} moves, optimal` : `${len} moves, ${over} over`;
+}
+
+/**
+ * The length an engine hands in for an optimal round. Every solution of one scramble has the same parity,
+ * so it is the shortest length plus an even number that shrinks as the engine gets stronger.
+ * floor: the shortest known length (exact, or the best lower bound when the search ran out of time).
+ */
+export function botLength(bot, N, floor, exact, rnd = Math.random) {
+  const skill = Math.max(0, Math.min(1, (bot.elo - 400) / 2100));
+  const room = N === 3 ? 10 : 34; // how far over the weakest engine lands
+  let extra = Math.round((room * (1 - skill) * (0.8 + rnd() * 0.4)) / 2) * 2;
+  if (bot.best && rnd() < 0.7) extra = 0;
+  if (!exact) extra += 2; // without the true shortest in hand, stay clear of claiming under it
+  return floor + extra;
+}
+
+/** About how long a solution an engine hands in on a board, for the ladder. */
+export function botTypical(bot, N) {
+  const skill = Math.max(0, Math.min(1, (bot.elo - 400) / 2100));
+  const shortest = N === 3 ? 22 : 53;
+  return shortest + (bot.best ? 0 : Math.round(((N === 3 ? 10 : 34) * (1 - skill)) / 2) * 2);
+}
+
+/** Tiles sitting in their own cell, for the race line. */
+export function homeCount(board) {
+  let n = 0;
+  for (let i = 0; i < board.length; i++) if (board[i] && board[i] === i + 1) n++;
+  return n;
+}

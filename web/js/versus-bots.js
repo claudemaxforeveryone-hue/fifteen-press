@@ -21,9 +21,20 @@ export const BOTS = [
 ];
 
 // rough length of the line each kind of engine plays, for the "about 12 s" column
-const TYPICAL = { 3: { staged: 22, best: 22 }, 4: { staged: 82, best: 53 }, 5: { staged: 186, best: 150 } };
+const TYPICAL = {
+  3: { staged: 22, best: 22 },
+  4: { staged: 82, best: 53 },
+  5: { staged: 186, best: 150 },
+  6: { staged: 346, best: 312 },
+  7: { staged: 589, best: 556 },
+  8: { staged: 910, best: 876 },
+  9: { staged: 1326, best: 1292 },
+  10: { staged: 1781, best: 1748 },
+};
 // a 3x3 line is already the shortest there is, so the engines take it a little slower per move
 const SIZE_PACE = { 3: 0.62, 4: 1, 5: 1 };
+// from here up the tile by tile solver is too slow to run on the page itself
+const WORKER_FROM = 8;
 
 export function botById(id) {
   return BOTS.find((b) => b.id === id) || null;
@@ -45,6 +56,16 @@ function staged(board, N) {
 }
 
 async function line(bot, board, N, budget) {
+  if (N >= WORKER_FROM) {
+    // a big board is worked out off the page, so the countdown never stutters
+    try {
+      const res = await engineRun("solve", { board: board.slice(), N, coreTimeLimit: bot.best ? 600 : 0 }, { lane: "versus", replace: true });
+      if (res && Array.isArray(res.moves) && res.moves.length) return res.moves;
+    } catch (e) {
+      /* fall through to solving it here */
+    }
+    return staged(board, N);
+  }
   if (!bot.best || N === 3) return N === 3 ? E.solve3(board.slice()) : staged(board, N);
   // the shortest line the solver finds before the countdown ends, or the tile by tile one
   try {
@@ -92,22 +113,73 @@ export async function planRace(bot, board, N, budget = 2500, rnd = Math.random) 
   return { moves, at, ms };
 }
 
-/** Plays a plan back against the clock. step(elapsed) returns the board at that moment and how far in it is. */
+/**
+ * Plays a plan back against the clock. step(elapsed) moves the board on to that moment.
+ * Grief can hold the engine up (delay) or knock its board about (shove), so the finish time is the run's own.
+ */
 export class BotRun {
   constructor(plan, board, N) {
-    this.plan = plan;
+    this.moves = plan.moves.slice();
+    this.at = plan.at.slice();
     this.N = N;
     this.board = board.slice();
     this.i = 0;
+    this.made = 0; // moves the engine itself has played, the number shown under its board
+    this.ms = plan.ms;
+    const n = this.moves.length;
+    this.beat = n ? plan.ms / n : 100; // its usual time per move
   }
   step(elapsed) {
-    const { moves, at } = this.plan;
     let moved = false;
-    while (this.i < moves.length && at[this.i] <= elapsed) {
-      E.applyMove(this.board, this.N, moves[this.i]);
+    while (this.i < this.moves.length && this.at[this.i] <= elapsed) {
+      E.applyMove(this.board, this.N, this.moves[this.i]);
       this.i++;
+      this.made++;
       moved = true;
     }
-    return { moved, moves: this.i, done: this.i >= moves.length };
+    return { moved, moves: this.made, done: this.i >= this.moves.length };
   }
+  /** Everything still to come happens this much later. */
+  delay(ms, elapsed) {
+    for (let j = this.i; j < this.at.length; j++) this.at[j] = Math.max(this.at[j], elapsed) + ms;
+    this.ms = this.at.length ? Math.round(this.at[this.at.length - 1]) : this.ms;
+  }
+  /** Its tiles are knocked out of line now, and it spends its own time putting them back. */
+  shove(dirs, elapsed) {
+    for (const d of dirs) E.applyMove(this.board, this.N, d);
+    const back = dirs
+      .slice()
+      .reverse()
+      .map((d) => E.INV[d]);
+    const times = back.map((_, k) => elapsed + this.beat * (k + 1.5));
+    const pushed = this.beat * (back.length + 1.5);
+    for (let j = this.i; j < this.at.length; j++) this.at[j] = Math.max(this.at[j], elapsed) + pushed;
+    this.moves.splice(this.i, 0, ...back);
+    this.at.splice(this.i, 0, ...times);
+    this.ms = Math.round(this.at[this.at.length - 1]);
+  }
+  /** The tile the engine means to slide next, 0 when it is done. */
+  nextTile() {
+    if (this.i >= this.moves.length) return 0;
+    const n = E.neighbor(this.board.indexOf(0), this.moves[this.i], this.N);
+    return n >= 0 ? this.board[n] : 0;
+  }
+}
+
+/**
+ * An engine's optimal round, decided up front: the lengths it reports as it "finds" shorter lines, and when.
+ * floor is the shortest known length for the scramble (see versus-modes botLength).
+ * Returns { steps: [{ at, len }], lockAt }: at and lockAt are ms from "go".
+ */
+export function planOptimal(bot, final, limitMs, rnd = Math.random) {
+  const skill = Math.max(0, Math.min(1, (bot.elo - 400) / 2100));
+  // stronger engines get there sooner; all of them are done well inside the limit
+  const span = limitMs * (0.75 - 0.4 * skill) * (0.85 + rnd() * 0.3);
+  const tries = bot.best ? 1 : 2 + Math.floor(rnd() * 2);
+  const steps = [];
+  for (let k = 0; k < tries; k++) {
+    const left = tries - 1 - k;
+    steps.push({ at: Math.round((span * (k + 1)) / tries), len: final + left * (2 + 2 * Math.floor(rnd() * 3)) });
+  }
+  return { steps, lockAt: Math.round(Math.min(limitMs - 400, span + 1500 + rnd() * 2500)) };
 }
