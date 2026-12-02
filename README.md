@@ -11,9 +11,10 @@ Nothing to download. This is the same game as the exe.
 
 ## Download
 
-1. Go to [Releases](../../releases/latest).
-2. Download `FifteenPress-portable-v5.11.0.exe`.
-3. Double-click it. There is nothing to install.
+**[Download the newest version](https://claudemaxforeveryone-hue.github.io/fifteen-press/download.html?go)**
+
+That link always gives the newest exe. Double-click it, there is nothing to
+install. Older versions are on the [Releases](../../releases) page.
 
 Windows 10 or 11, 64-bit.
 

@@ -6284,3 +6284,8 @@ input[type="text"].pf-name-input {
 .motion-reduced .vs-board.vs-relit .tile {
   animation: none;
 }
+
+/* the browser version offers the Windows app. the app itself does not */
+.desktop .drawer-dl {
+  display: none;
+}
