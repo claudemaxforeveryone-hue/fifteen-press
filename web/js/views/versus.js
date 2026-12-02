@@ -1904,11 +1904,13 @@ export class VersusView {
     const me = r.me,
       them = r.opp;
     let text;
+    // a tie on length: the first lock takes it. with no lock from the winner, the first to have found it
+    const first = (p) => (p.ms <= r.rules.limit * 1000 ? "locked in first" : "found it first");
     if (r.winner === "me") {
-      if (me.status === "done" && them.status === "done") text = me.moves === them.moves ? `You win the round: you both found ${me.moves}, and you got there first.` : `You win the round, ${me.moves} moves to ${them.moves}.`;
+      if (me.status === "done" && them.status === "done") text = me.moves === them.moves ? `You win the round: you both found ${me.moves}, and you ${first(me)}.` : `You win the round, ${me.moves} moves to ${them.moves}.`;
       else text = `You win the round with ${me.moves} moves. ${opp} handed in no solution.`;
     } else if (r.winner === "opp") {
-      if (me.status === "done" && them.status === "done") text = me.moves === them.moves ? `${opp} wins the round: you both found ${me.moves}, and they got there first.` : `${opp} wins the round, ${them.moves} moves to your ${me.moves}.`;
+      if (me.status === "done" && them.status === "done") text = me.moves === them.moves ? `${opp} wins the round: you both found ${me.moves}, and they ${first(them)}.` : `${opp} wins the round, ${them.moves} moves to your ${me.moves}.`;
       else text = `${opp} wins the round with ${them.moves} moves. You handed in no solution.`;
     } else text = me.status === "done" ? `Dead even at ${me.moves} moves. No point.` : "Nobody found a solution. No point.";
     const o = r.opt;
@@ -2596,7 +2598,7 @@ export class VersusView {
   giveUp() {
     const r = this.round;
     if (!this.racing()) return;
-    if (r.mode === "opt") return this.optStop(r);
+    if (r.mode === "opt") return this.optStop(r, true);
     r.me.status = "dnf";
     this.view.setRunning(false);
     this.clearMyGrief(r, true);
@@ -3414,16 +3416,17 @@ export class VersusView {
   }
   optLock() {
     const r = this.optMine();
-    if (r) this.optStop(r);
+    if (r) this.optStop(r, true);
   }
 
   // my part of an optimal round is over: I locked in, or the time ran out
-  optStop(r) {
+  optStop(r, locked) {
     if (r.me.status !== "solving") return;
     if (r.me.best != null) {
       r.me.status = "done";
       r.me.moves = r.me.best;
-      r.me.ms = r.me.bestAt;
+      // a tie on length goes to the first lock, so the answer is stamped with when it was locked in
+      r.me.ms = M.optStamp(!!locked, performance.now() - this.goAt, r.me.bestAt, r.rules.limit * 1000);
       this.send({ t: "done", n: r.n, ms: r.me.ms, m: r.me.moves });
     } else {
       r.me.status = "dnf";
@@ -3466,7 +3469,7 @@ export class VersusView {
       if (r.opp.best) {
         r.opp.status = "done";
         r.opp.moves = r.opp.best;
-        r.opp.ms = r.opp.bestAt || r.rules.limit * 1000;
+        r.opp.ms = M.optStamp(false, 0, r.opp.bestAt, r.rules.limit * 1000); // it never locked in
       } else r.opp.status = "dnf";
       this.decide();
       this.settle();
@@ -3563,7 +3566,7 @@ export class VersusView {
           }, 900);
         }
       }
-      if (i >= plan.steps.length && (elapsed >= plan.lockAt || hurry)) return this.onData({ t: "done", n: r.n, ms: r.opp.bestAt || Math.round(elapsed), m: r.opp.best });
+      if (i >= plan.steps.length && (elapsed >= plan.lockAt || hurry)) return this.onData({ t: "done", n: r.n, ms: M.optStamp(true, elapsed, 0, limit), m: r.opp.best }); // the engine locks in now
       this.later(tick, 200);
     };
     this.later(tick, Math.max(0, 200 - elapsed0));
