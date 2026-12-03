@@ -59,10 +59,11 @@ run it. In that case use "Run from source" below.
   extras: a head start for either side, a time limit, hidden numbers, how fast
   charges arrive, and whether the rounds are rated. Only a plain race on level terms
   changes ratings. One round from the match the board says so, and a match ends on
-  a full-window finale. A lost match is sat through: for twenty-four seconds the whole
+  a full-window finale. A loss rolls the dice: two times in five it is sat through,
+  six seconds for a lost round and ten for a lost match. For that long the whole
   window is the loss, nothing under it can be reached, and closing or reloading only
-  brings it back for the time that was left. A lost round inside a match is not: the
-  next round can be readied at once.
+  brings it back for the time that was left. The other three times in five the next
+  round can be readied at once.
   A friend on an older version can join: the room falls back to what their version
   knows (no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
   race on 3x3 to 5x5 on 5.8) until they update.

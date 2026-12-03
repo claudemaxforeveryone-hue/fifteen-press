@@ -186,6 +186,10 @@ export class VersusView {
   get prefs() {
     return this.data.prefs;
   }
+  // the roll that decides whether a loss is sat through. A test puts its own in
+  dice() {
+    return Math.random();
+  }
   // hits sized by the board and bonus tiles dealt through the solve are 5.12's: both sides have to know them
   get even() {
     return !!this.bot || this.oppV >= 6;
@@ -2875,7 +2879,8 @@ export class VersusView {
       this.later(() => this.sfx(match === "me" ? "fanfare" : "win"), 160);
     } else if (r.winner === "opp") {
       this.boardWrap.classList.add("is-lost");
-      const wait = M.lossHold(this.myName, match === "opp");
+      // the dice: most losses go straight on, some are sat through
+      const wait = M.lossHold(this.myName, match === "opp", this.dice());
       if (wait) this.startHold(r, wait);
       if (fx) {
         this.boardWave("vs-slump");
@@ -2996,7 +3001,7 @@ export class VersusView {
       /* nothing kept */
     }
     const left = until - Date.now();
-    if (left > 400 && left <= M.LOSS_HOLD.match && M.lossHold(this.myName || this.defaultName(), true)) return this.startHold(null, left);
+    if (left > 400 && left <= M.LOSS_HOLD.match && M.lossHold(this.myName || this.defaultName(), true, 0)) return this.startHold(null, left);
     try {
       localStorage.removeItem(HOLD_KEY);
     } catch (e) {

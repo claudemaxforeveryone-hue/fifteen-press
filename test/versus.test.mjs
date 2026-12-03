@@ -360,11 +360,15 @@ test("both boards mark the same bonus tiles, and every one has to be earned", ()
     assert.ok(a.every((p) => M.powerEarned(p, solved, 0)), "a board showing the tile home is proof by itself");
     assert.equal(M.powerEarned(null, solved, 99), false);
     // a loss is sat through, by everyone but one
-    assert.equal(M.lossHold("Ada", false), 0, "a lost round is not sat through");
-    assert.equal(M.lossHold("Ada", true), M.LOSS_HOLD.match);
-    assert.ok(M.LOSS_HOLD.round === 0 && M.LOSS_HOLD.match === 24000);
-    for (const name of ["Joseph", "joseph", "  JOSEPH "]) assert.equal(M.lossHold(name, true), 0, "Joseph is let off");
-    for (const name of ["Josephine", "Joseph 2", "", null, undefined]) assert.equal(M.lossHold(name, true), M.LOSS_HOLD.match);
+    // a loss is sat through two times in five: six seconds for a round, ten for a match
+    assert.deepEqual([M.LOSS_HOLD.round, M.LOSS_HOLD.match, M.LOSS_ODDS], [6000, 10000, 0.4]);
+    assert.equal(M.lossHold("Ada", false, 0), 6000);
+    assert.equal(M.lossHold("Ada", true, 0.39), 10000);
+    assert.equal(M.lossHold("Ada", false, 0.4), 0, "the dice missed");
+    assert.equal(M.lossHold("Ada", true, 0.99), 0);
+    assert.equal(M.lossHold("Ada", true, NaN), 0, "a broken roll holds nobody");
+    for (const name of ["Joseph", "joseph", "  JOSEPH "]) assert.equal(M.lossHold(name, true, 0), 0, "Joseph is let off");
+    for (const name of ["Josephine", "Joseph 2", "", null, undefined]) assert.equal(M.lossHold(name, true, 0), M.LOSS_HOLD.match);
     assert.equal(M.powersHome(a, solved, new Set([a[0].tile])).length, a.length - 1, "a bonus is collected once");
   }
   assert.notDeepEqual(M.powerTiles("one", E.scrambleFromSeed("one", 5), 5), M.powerTiles("two", E.scrambleFromSeed("one", 5), 5));
@@ -407,6 +411,13 @@ test("bonus tiles are dealt through the solve, one to a stretch, and never left 
     M.powerTiles("snap", E.scrambleFromSeed("snap", 6), 6, false).map((p) => p.tile + p.kind),
     ["3shove", "7nail", "16ink", "32shield", "5freeze"],
   );
+});
+
+test("the loss dice land about two times in five", () => {
+  const rnd = seeded("dice");
+  let hits = 0;
+  for (let i = 0; i < 5000; i++) if (M.lossHold("Ada", i % 2 === 0, rnd())) hits++;
+  assert.ok(hits > 1850 && hits < 2150, String(hits));
 });
 
 test("a ladder climbs from 3x3, each board on its own scramble", () => {
