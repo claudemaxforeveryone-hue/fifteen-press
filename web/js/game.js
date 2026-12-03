@@ -23,6 +23,8 @@ export class Game {
     this.modded = false;
     this.optimal = null; // optimal length of the start position, filled in by the engine
     this.optimalExact = false;
+    this.lockUntil = 0; // no move before this moment (a forced look, see look.js)
+    this.clockFrom = null; // when set, the clock counts from here and not from the first move
     this.listeners = new Set();
   }
 
@@ -52,8 +54,18 @@ export class Game {
       this.status !== "solved" &&
       this.status !== "failed" &&
       this.status !== "paused" &&
+      !(this.lockUntil && performance.now() < this.lockUntil) &&
       E.neighbor(this.blank(), dir, this.N) >= 0
     );
+  }
+
+  /** Start the clock without a move: a forced look does not wait for one. */
+  begin(t = performance.now()) {
+    if (this.status !== "ready") return false;
+    this.status = "running";
+    this.t0 = t;
+    this.emit("start");
+    return true;
   }
 
   // dir = direction the blank travels
@@ -62,7 +74,7 @@ export class Game {
     const t = performance.now();
     if (this.status === "ready") {
       this.status = "running";
-      this.t0 = t;
+      this.t0 = this.clockFrom != null && this.clockFrom <= t ? this.clockFrom : t;
       this.emit("start");
     }
     const b = this.blank();

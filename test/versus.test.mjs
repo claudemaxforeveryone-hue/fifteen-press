@@ -12,6 +12,8 @@ globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null)
 const M = await import("../web/js/versus-modes.js");
 const D = await import("../web/js/versus-data.js");
 const B = await import("../web/js/versus-bots.js");
+const L = await import("../web/js/look.js");
+const { Game } = await import("../web/js/game.js");
 
 const seeded = (seed) => E.rngFromSeed(seed);
 const player = (status, ms = 0, moves = 0, passed = false) => ({ status, ms, moves, passed });
@@ -681,4 +683,112 @@ test("numbered messages are acted on in the order they were sent", () => {
   for (let q = 10; q < 13; q++) assert.equal(small.take(q, q).ack, true);
   assert.deepEqual(small.take(99, "x"), { ack: false, out: [] }, "no room: left unconfirmed, so it comes again");
   assert.deepEqual(small.take(1, "first"), { ack: true, out: ["first"] }, "the one that is due always gets in");
+});
+
+test("a look is off, or a tenth of a second up to a minute", () => {
+  assert.equal(L.cleanLook(0), 0);
+  assert.equal(L.cleanLook(0.1), 0.1);
+  assert.equal(L.cleanLook("0.5"), 0.5);
+  assert.equal(L.cleanLook(2.449), 2.4, "kept to one decimal");
+  assert.equal(L.cleanLook(0.04), 0, "too short to be a look at all");
+  assert.equal(L.cleanLook(900), L.MAX_LOOK);
+  for (const bad of [null, undefined, "", "soon", NaN, -3, Infinity, {}]) assert.equal(L.cleanLook(bad), 0, String(bad));
+  // typed into a box it is never off: there is a button for that
+  assert.equal(L.typedLook("0"), 0.1);
+  assert.equal(L.typedLook("-4"), 0.1);
+  assert.equal(L.typedLook("abc"), 0.1);
+  assert.equal(L.typedLook("7.25"), 7.3);
+  assert.equal(L.typedLook("1e9"), L.MAX_LOOK);
+  assert.ok(L.LOOKS.every((s) => L.cleanLook(s) === s), "every look on offer is a clean one");
+  assert.equal(L.lookWords(0, true), "");
+  assert.equal(L.lookWords(0.5, true), "0.5 s look, inclusive");
+  assert.equal(L.lookWords(3, false), "3 s look, exclusive");
+});
+
+test("an exclusive look is the end of the countdown, and stretches one that is too short", () => {
+  assert.equal(L.leadSecs({ lead: 3 }), 3);
+  assert.equal(L.leadSecs({ lead: 3, look: 0.5, lookIn: false }), 3);
+  assert.equal(L.leadSecs({ lead: 3, look: 4.2, lookIn: false }), 5);
+  assert.equal(L.leadSecs({ lead: 3, look: 3, lookIn: false }), 3);
+  assert.equal(L.leadSecs({ lead: 10, look: 60, lookIn: false }), 60);
+  assert.equal(L.leadSecs({ lead: 3, look: 30, lookIn: true }), 3, "an inclusive look comes after go");
+  assert.equal(L.leadSecs(null), 3);
+});
+
+test("a room keeps a clean look, and older friends get the nearest thing they know", () => {
+  const base = D.cleanRoom(null);
+  assert.equal(base.look, 0);
+  assert.equal(base.lookIn, true);
+  const r = D.cleanRoom({ look: 0.5, lookIn: false });
+  assert.equal(r.look, 0.5);
+  assert.equal(r.lookIn, false);
+  assert.equal(D.cleanRoom({ look: 500 }).look, 60);
+  assert.equal(D.cleanRoom({ look: "x" }).look, 0);
+  assert.equal(D.cleanRoom({ look: -1, lookIn: "yes" }).lookIn, true, "only a real yes or no is taken");
+  assert.ok(D.rateable(D.cleanRoom({ look: 0.5 })), "a look is the same for both sides: still rated");
+  // 5.12: no look. Exclusive becomes an inspection, inclusive a countdown with the board hidden
+  const ex = D.v6Room(D.cleanRoom({ look: 2, lookIn: false, peek: false, mode: "blitz" }));
+  assert.equal(ex.look, 0);
+  assert.equal(ex.peek, true);
+  assert.equal(ex.mode, "blitz", "5.12 has every kind of round");
+  const inc = D.v6Room(D.cleanRoom({ look: 2, lookIn: true, peek: true }));
+  assert.equal(inc.look, 0);
+  assert.equal(inc.peek, false);
+  const off = D.v6Room(D.cleanRoom({ peek: false }));
+  assert.equal(off.peek, false, "with no look the room is as it was");
+  // and further back
+  const v5 = D.v5Room(D.cleanRoom({ look: 2, lookIn: false, mode: "blitz" }));
+  assert.equal(v5.look, 0);
+  assert.equal(v5.mode, "race");
+  assert.equal(v5.peek, true);
+  assert.equal(D.v4Room(D.cleanRoom({ look: 2 })).look, 0);
+  assert.equal(D.oldRoom(D.cleanRoom({ look: 2 })).look, 0);
+});
+
+test("a game under a look holds every move, and its clock can start without one", () => {
+  const board = [1, 2, 3, 4, 5, 6, 7, 0, 8];
+  const dir = [0, 1, 2, 3].find((d) => E.neighbor(7, d, 3) === 8);
+  const real = performance.now.bind(performance);
+  let now = 1000;
+  performance.now = () => now;
+  try {
+    // inclusive: the clock starts with the board, and the look is on it
+    let g = new Game({ N: 3, board });
+    let started = 0;
+    g.on((type) => type === "start" && started++);
+    g.lockUntil = now + 500;
+    assert.equal(g.begin(now), true);
+    assert.equal(g.status, "running");
+    assert.equal(started, 1);
+    assert.equal(g.begin(now), false, "only once");
+    now = 1400;
+    assert.equal(g.canMove(dir), false);
+    assert.equal(g.move(dir), false, "held during the look");
+    assert.equal(g.moves.length, 0);
+    now = 1500;
+    assert.equal(g.move(dir), true, "and let through after it");
+    assert.equal(g.status, "solved");
+    assert.equal(g.elapsed(), 500, "the look is on the clock");
+    assert.equal(started, 1);
+    // exclusive: the clock counts from the end of the look, even when a move gets there first
+    g = new Game({ N: 3, board });
+    g.lockUntil = 2000;
+    g.clockFrom = 2000;
+    now = 1900;
+    assert.equal(g.move(dir), false);
+    assert.equal(g.status, "ready");
+    assert.equal(g.elapsed(), 0);
+    now = 2030;
+    assert.equal(g.move(dir), true);
+    assert.equal(g.t0, 2000);
+    assert.equal(g.elapsed(), 30);
+    // and with no look nothing has changed: the clock starts on the first move
+    g = new Game({ N: 3, board });
+    now = 5000;
+    assert.equal(g.elapsed(), 0);
+    assert.equal(g.move(dir), true);
+    assert.equal(g.t0, 5000);
+  } finally {
+    performance.now = real;
+  }
 });

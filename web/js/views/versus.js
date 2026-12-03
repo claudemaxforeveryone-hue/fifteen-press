@@ -16,6 +16,7 @@ import { BOTS, botById, nearestBot, typicalMs, planRace, BotRun, planOptimal, pl
 import { Presence, loadPeer, brokerOptions } from "../versus-friends.js";
 import { notice, confetti, countTo, shards, streak, ring, flash, letters, versusCard, toneOf, cannons, ash, finaleSky, timeRoll, matchPoint, finale, lossScreen } from "../versus-fx.js";
 import * as M from "../versus-modes.js";
+import { LOOKS, MAX_LOOK, typedLook, lookWords, leadSecs, LOOK_INK } from "../look.js";
 import { run as engineRun, cancel as engineCancel, usingWorkers } from "../engine-client.js";
 import { motion, replay } from "../motion.js";
 
@@ -26,7 +27,7 @@ const INVITE_BASE = "https://claudemaxforeveryone-hue.github.io/fifteen-press/";
 const ID_PREFIX = "fifteen-press-1v1-";
 const CODE_LEN = 5;
 const HOLD_KEY = "fifteen.versus.hold"; // a loss being sat through, so that closing or reloading is no way out of it
-const PROTOCOL = 6; // 1 = 5.7.0: no room options, no ratings. 2 = 5.8.0: countdown of 3 or 5 s only. 3 = 5.8.1: 3x3 to 5x5 races only. 4 = 5.9.0: race, grief and optimal. 5 = 5.10 and 5.11: no blitz, no sabotage
+const PROTOCOL = 7; // 1 = 5.7.0: no room options, no ratings. 2 = 5.8.0: countdown of 3 or 5 s only. 3 = 5.8.1: 3x3 to 5x5 races only. 4 = 5.9.0: race, grief and optimal. 5 = 5.10 and 5.11: no blitz, no sabotage
 const CHATTER = new Set(["hb", "p", "ack", "ping", "pong"]); // fine to lose one of these
 const RESEND = 600; // an unconfirmed message goes out again after this long
 const BEAT = 2000; // each side says "still here" this often
@@ -91,7 +92,8 @@ const roomWords = (room) => {
   const parts = [boardWords(room)];
   if (room.mode !== "race") parts.push(M.MODE_NAMES[room.mode].toLowerCase());
   parts.push(room.to ? `first to ${room.to}` : "single rounds");
-  parts.push(room.peek ? `${room.lead} s inspection` : `${room.lead} s countdown, board hidden`);
+  if (room.look) parts.push(`${leadSecs(room)} s countdown`, lookWords(room.look, room.lookIn));
+  else parts.push(room.peek ? `${room.lead} s inspection` : `${room.lead} s countdown, board hidden`);
   if (room.mode === "opt") parts.push(`${span(room.limit)} to find it`);
   else {
     if (room.mode === "blitz") parts.push(`${span(room.limit)} on the clock`);
@@ -197,6 +199,8 @@ export class VersusView {
   // the options in force: a friend still on 5.7.0 only knows single rounds with a 3 second countdown
   get rules() {
     if (this.role !== "host" || this.bot || this.oppV >= PROTOCOL) return this.room;
+    // 5.12 knows everything but the forced look
+    if (this.oppV >= 6) return D.v6Room(this.room);
     // 5.10 and 5.11 know everything but blitz and sabotage
     if (this.oppV >= 5) return D.v5Room(this.room);
     // 5.9 knows race, grief and optimal: the newer kinds fall back to a plain race for it
@@ -253,10 +257,22 @@ export class VersusView {
     this.closeFinale = null;
   }
 
+  // a round with a forced look gives no hints: no tile lights up for being home, on either board
+  ink() {
+    const r = this.round;
+    const live = r && !r.winner && (this.phase === "countdown" || this.phase === "racing");
+    return live && r.rules.look ? LOOK_INK : this.s.coloring;
+  }
+  paintInk() {
+    const ink = this.ink();
+    if (this.view && this.view.coloring !== ink) this.view.setColoring(ink);
+    if (this.oppView && this.oppView.coloring !== ink) this.oppView.setColoring(ink);
+  }
+
   onStore(e) {
     if (e.type !== "settings" && e.type !== "all") return;
-    if (this.view) this.view.setColoring(this.s.coloring);
-    if (this.oppView) this.oppView.setColoring(this.s.coloring);
+    if (this.view) this.view.setColoring(this.ink());
+    if (this.oppView) this.oppView.setColoring(this.ink());
   }
 
   /* ---------- small helpers ---------- */
@@ -1382,6 +1398,7 @@ export class VersusView {
     if (r.mode === "fog") run.slow(fogPace(this.bot));
     r.botRun = run;
     if (this.headFor(r.rules) === "me") run.delay(r.rules.hs * 1000, 0); // my head start is the engine's wait
+    if (r.look && r.look.inc) run.delay(r.look.ms, 0); // a look on the clock holds the engine too
     const tick = () => {
       if (this.round !== r || !this.bot || r.opp.status !== "solving") return;
       const elapsed = performance.now() - r.goAt;
@@ -1475,7 +1492,7 @@ export class VersusView {
           if (told.mode !== "ladder") this.room.N = msg.N;
           this.room.lead = D.LEADS.includes(msg.lead) ? msg.lead : 3;
           this.room.peek = msg.peek === true;
-          this.beginCountdown(msg.seed, msg.N, msg.n | 0, this.room.lead * 1000, msg.fresh === true);
+          this.beginCountdown(msg.seed, msg.N, msg.n | 0, leadSecs(this.room) * 1000, msg.fresh === true);
         }
         break;
       case "p": {
@@ -1824,6 +1841,7 @@ export class VersusView {
 
   refresh() {
     if (!this.statusEl || this.phase === "lobby" || this.phase === "opening") return;
+    this.paintInk();
     const opp = this.oppName || "Friend";
     const r = this.round;
     const linked = !!(this.conn && this.conn.open);
@@ -1969,6 +1987,7 @@ export class VersusView {
       if (!this.bot && this.oppV < PROTOCOL && !(r && r.winner)) {
         if (this.oppV < 2) text += " Their version is older: no room options or ratings until they update.";
         else if (this.oppV < 4) text += " Their version is older: no grief, optimal, big boards or extras until they update.";
+        else if (this.role === "host" && this.room.look && !this.rules.look) text += " Their version is older and has no look time: a plain countdown until they update.";
         else if (this.role === "host" && this.rules.mode !== this.room.mode) text += ` Their version is older and has no ${M.MODE_NAMES[this.room.mode].toLowerCase()} rounds: a plain race until they update.`;
       }
       // an optimal room with a friend from before the lock decided a tie
@@ -2212,8 +2231,54 @@ export class VersusView {
         h("span", { class: "label" }, "first to"),
         h("div", { class: "vs-optrow" }, seg(targets.map((n) => ({ value: n, label: n ? String(n) : "off", title: n ? `a match is first to ${n} rounds` : "single rounds, no match" })), rules.to, pick("to"), "Match length"), custom),
       ),
-      opt(rules.peek ? "inspection" : "countdown", seg(leads.map((n) => ({ value: n, label: `${n} s` })), rules.lead, pick("lead"), "Countdown")),
+      opt(rules.peek && !rules.look ? "inspection" : "countdown", seg(leads.map((n) => ({ value: n, label: `${n} s` })), rules.lead, pick("lead"), "Countdown")),
     );
+    // the forced look: the board is turned over, every move is held for this long, then it is on
+    if (this.bot || !this.oppName || this.oppV >= 7) {
+      const typed = h("input", {
+        class: "vs-num",
+        type: "number",
+        min: "0.1",
+        max: String(MAX_LOOK),
+        step: "0.1",
+        inputMode: "decimal",
+        placeholder: "other",
+        value: rules.look && !LOOKS.includes(rules.look) ? String(rules.look) : "",
+        title: `any look from 0.1 s to ${MAX_LOOK} s`,
+        "aria-label": "Look time in seconds",
+        onchange: (e) => {
+          // once: taking the box off the page can fire this a second time
+          if (e.target.dataset.done) return;
+          e.target.dataset.done = "1";
+          const text = e.target.value.trim();
+          if (text === "") return this.refresh();
+          this.setRoom({ look: typedLook(text) });
+        },
+      });
+      el.append(
+        h(
+          "div",
+          { class: "vs-opt" },
+          h("span", { class: "label", title: "The board is shown and every move is held for this long. Tiles do not light up as they come home." }, "look"),
+          h("div", { class: "vs-optrow" }, seg(LOOKS.map((s) => ({ value: s, label: s ? `${s} s` : "off" })), rules.look, pick("look"), "Look time"), typed),
+        ),
+      );
+      if (rules.look)
+        el.append(
+          opt(
+            "clock",
+            seg(
+              [
+                { value: true, label: "inclusive", title: "The look is on the clock: it starts when the board appears" },
+                { value: false, label: "exclusive", title: "The look is not on the clock: it starts when the look ends" },
+              ],
+              !!rules.lookIn,
+              pick("lookIn"),
+              "Whether the look is on the clock",
+            ),
+          ),
+        );
+    }
     if (rules.mode === "grief") el.append(opt("charges", seg(D.PACES.map((p) => ({ value: p, label: p, title: `a charge every ${about(M.chargeEvery(rules.N, p))}` })), rules.pace, pick("pace"), "How fast charges arrive")));
     if (rules.mode === "opt") el.append(opt("time to solve", seg(D.LIMITS.map((s) => ({ value: s, label: span(s) })), rules.limit, pick("limit"), "Time to find the shortest solution")));
     if (rules.mode === "blitz") el.append(opt("on the clock", seg(D.LIMITS.map((s) => ({ value: s, label: span(s) })), rules.limit, pick("limit"), "How long a blitz round lasts")));
@@ -2223,7 +2288,7 @@ export class VersusView {
     const body = h(
       "div",
       { class: "more-body vs-morebody" },
-      toggle("Show the board during the countdown", rules.peek, pick("peek")),
+      rules.look ? null : toggle("Show the board during the countdown", rules.peek, pick("peek")),
       !old && timed && rules.mode !== "fog" ? toggle("Hide the numbers", rules.blind, pick("blind")) : null,
       !old && level
         ? h(
@@ -2435,7 +2500,7 @@ export class VersusView {
     const fresh = !!this.matchOver;
     const n = fresh ? 1 : (this.rounds.length ? this.rounds[this.rounds.length - 1].n : 0) + 1;
     const rules = this.rules;
-    const lead = rules.lead * 1000;
+    const lead = leadSecs(rules) * 1000;
     const first = D.firstBoard(rules);
     const msg = { t: "start", n, seed, N: first, lead: rules.lead, peek: rules.peek, fresh };
     if (this.oppV >= 4) msg.room = rules; // a newer friend plays under the whole set of options
@@ -2471,6 +2536,8 @@ export class VersusView {
       me: { status: "solving", ms: 0, moves: 0, passed: false, best: null, bestAt: 0 },
       opp: { status: "solving", ms: 0, moves: 0, passed: false, best: null, bestAt: 0, board: board.slice() },
     };
+    // a forced look. A sabotage round starts from the solved board and has its own look at the swap
+    if (rules.look && r.mode !== "sab") r.look = { ms: rules.look * 1000, inc: !!rules.lookIn, shown: false };
     if (r.mode === "ladder") {
       r.stages = M.ladderSizes(rules.from, rules.top);
       r.stage = 0; // the board I am on
@@ -2508,7 +2575,8 @@ export class VersusView {
     if (!this.view) this.renderRoom();
     this.hideVerdict();
     this.clearRoundFx();
-    const covered = !rules.peek;
+    let covered = rules.look ? true : !rules.peek; // with a look the board is face down until the look itself
+    this.paintInk();
     this.view.clearProofed();
     this.view.fast = !!this.s.speedMode && rules.mode !== "fog"; // the quick paint skips what fog needs redrawn
     this.view.set(board, N, { instant: true });
@@ -2540,6 +2608,17 @@ export class VersusView {
       if (this.round !== r || this.phase !== "countdown") return;
       const left = this.goAt - performance.now();
       if (left <= 0) return this.go(r);
+      if (r.look && !r.look.inc && !r.look.shown && left <= r.look.ms) {
+        // an exclusive look is the last of the countdown: the board is turned over now, and the clock starts at zero
+        r.look.shown = true;
+        covered = false;
+        this.view.setHidden(false);
+        this.oppView.setHidden(false);
+        this.view.enter();
+        this.countEl.classList.add("is-peek");
+        this.timeEl.classList.add("is-inspect");
+        this.timeEl.textContent = String(Math.ceil(left / 1000));
+      }
       const shown = String(Math.ceil(left / 1000));
       if (this.countEl.textContent !== shown) {
         this.countEl.textContent = shown;
@@ -2549,7 +2628,8 @@ export class VersusView {
           if (this.prefs.fx) flash(covered ? this.countEl : this.timeEl, "vs-beat", 320);
         }
       }
-      this.later(tick, Math.min(50, left));
+      // a short look has to start on time, to the frame
+      this.later(tick, Math.min(r.look && !r.look.shown && !r.look.inc ? 16 : 50, left));
     };
     tick();
   }
@@ -2575,7 +2655,8 @@ export class VersusView {
     this.fuseEl.hidden = true;
     this.view.setHidden(false);
     this.oppView.setHidden(false);
-    if (!rules.peek) this.view.enter();
+    if (r.look ? !r.look.shown : !rules.peek) this.view.enter();
+    if (r.look && r.look.inc) r.lookUntil = this.goAt + r.look.ms; // on the clock, and no move until it is over
     const fog = r.mode === "fog";
     const blind = !!rules.blind && r.mode !== "opt" && !fog && !r.sab; // in a sabotage round the numbers go dark when the race starts
     this.view.setMods({ "mod-blind": blind, "mod-fog": fog });
@@ -3375,7 +3456,7 @@ export class VersusView {
     const limit = r.rules.limit * 1000;
     const deal = (i) => E.scrambleFromSeed(M.stageSeed(r.seed, i), N);
     let stage = 0;
-    let base = 0; // when the board in hand was started, ms from "go"
+    let base = r.look && r.look.inc ? r.look.ms : 0; // when the board in hand was started, ms from "go" (after a look on the clock)
     let before = 0; // moves made on the boards already put away
     let next = r.plan;
     let run = null;
@@ -4132,6 +4213,7 @@ export class VersusView {
     if (game.status === "solved") return false; // an optimal attempt that is finished: undo or start over first
     const now = performance.now();
     if (r.heldUntil && now < r.heldUntil) return this.balk();
+    if (r.lookUntil && now < r.lookUntil) return false; // still looking: a press this early is let go quietly
     if (r.sab && r.sab.phase === "swap") return this.balk(); // hands off while the boards change hands
     const g = r.g;
     if (g) {

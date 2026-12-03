@@ -973,6 +973,25 @@ input[type="checkbox"]:checked::after {
   align-items: center;
   justify-content: space-between;
 }
+/* the forced look: its time and whether it is on the clock, there only while it is on */
+.look-row {
+  width: 100%;
+  min-height: 32px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+.look-row[hidden] {
+  display: none;
+}
+input.look-num {
+  width: 60px;
+  min-height: 28px;
+  padding: 0 4px;
+  font-size: 12px;
+  text-align: center;
+}
 /* the clock is the one big number on the screen */
 .ticket {
   width: 100%;

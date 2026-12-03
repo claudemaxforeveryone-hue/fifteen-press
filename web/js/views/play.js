@@ -22,6 +22,7 @@ import { syncSoon } from "../sync.js";
 import { soloHistory, soloRated, signed } from "../solo-rating.js";
 import { Coach, COACH_TARGETS, COACH_LEVELS, coachAvailable } from "../coach.js";
 import { planFor, stageIndex, splitsOf, averageSplits, METHODS } from "../steps.js";
+import { LOOKS, MAX_LOOK, cleanLook, typedLook, LOOK_INK } from "../look.js";
 
 const LIVE = {
   tps: "Tiles/sec",
@@ -77,6 +78,7 @@ export class PlayView {
   build() {
     clear(this.root);
     this.setupRow = h("div", { class: "setup-row" });
+    this.lookRow = h("div", { class: "look-row", hidden: true });
     this.timeEl = h("div", { class: "figure timer is-ready" }, "0.00");
     this.movesEl = h("div", { class: "figure" }, "0");
     this.tpsEl = h("div", { class: "figure" }, "0.0");
@@ -116,7 +118,7 @@ export class PlayView {
     });
     this.cover = h("div", { class: "cover", hidden: true });
     this.setCover("Paused", "Press P or click to resume");
-    this.cover.addEventListener("click", () => this.togglePause());
+    this.cover.addEventListener("click", () => (this.game && this.game.lookWaiting ? this.startLook() : this.togglePause()));
     this.view.root.appendChild(this.cover);
     this.bindSwipe();
 
@@ -142,6 +144,7 @@ export class PlayView {
           "div",
           { class: "play-main" },
           this.setupRow,
+          this.lookRow,
           this.ticket,
           h(
             "div",
@@ -169,7 +172,98 @@ export class PlayView {
     );
     this.renderSetup();
     this.renderControls();
-    this.view.setColoring(this.s.coloring);
+    this.view.setColoring(this.ink());
+  }
+
+  /* ---------- the forced look (see look.js) ---------- */
+
+  // with a look on, no tile lights up for being home
+  ink() {
+    return cleanLook(this.s.lookTime) ? LOOK_INK : this.s.coloring;
+  }
+
+  // the row under the sizes: there only while a look is on
+  renderLook() {
+    const look = cleanLook(this.s.lookTime);
+    this.lookRow.hidden = !look;
+    clear(this.lookRow);
+    if (!look) return;
+    const set = (v) => {
+      const next = cleanLook(v);
+      if (next) this.store.set("lookLast", next);
+      this.store.set("lookTime", next);
+    };
+    const typed = h("input", {
+      class: "look-num",
+      type: "number",
+      min: "0.1",
+      max: String(MAX_LOOK),
+      step: "0.1",
+      inputMode: "decimal",
+      placeholder: "other",
+      value: LOOKS.includes(look) ? "" : String(look),
+      title: `any look from 0.1 s to ${MAX_LOOK} s`,
+      "aria-label": "Look time in seconds",
+      onchange: (e) => {
+        // once: taking the box off the page can fire this a second time
+        if (e.target.dataset.done) return;
+        e.target.dataset.done = "1";
+        const text = e.target.value.trim();
+        if (text !== "") set(typedLook(text));
+        if (e.target.isConnected) this.renderLook(); // nothing changed: put the box back as it was
+      },
+    });
+    this.lookRow.append(
+      h("span", { class: "label", title: "The board is shown and every move is held for this long. The clock does not wait for your first move, and tiles do not light up as they come home." }, "look"),
+      seg(LOOKS.map((s) => ({ value: s, label: s ? `${s} s` : "off" })), look, set, "Look time"),
+      typed,
+      seg(
+        [
+          { value: "in", label: "inclusive", title: "The look is on the clock: it starts when the board appears" },
+          { value: "ex", label: "exclusive", title: "The look is not on the clock: it starts when the look ends" },
+        ],
+        this.s.lookClock === "ex" ? "ex" : "in",
+        (v) => this.store.set("lookClock", v),
+        "Whether the look is on the clock",
+      ),
+    );
+  }
+
+  // a new board under a look. `wait` holds it face down until Space or a click: for a board nobody asked for just now
+  setupLook(wait) {
+    clearTimeout(this.lookTimer);
+    const g = this.game;
+    const s = cleanLook(this.s.lookTime);
+    if (!s) return;
+    g.look = { s, inc: this.s.lookClock !== "ex" };
+    g.lockUntil = Infinity;
+    if (!wait) return this.startLook();
+    g.lookWaiting = true;
+    this.setCover("Look", matchMedia("(pointer: coarse)").matches ? "tap" : "space");
+    this.view.setHidden(true);
+    this.cover.hidden = false;
+  }
+
+  startLook() {
+    const g = this.game;
+    if (!g || !g.look || g.status !== "ready" || g.looked) return;
+    g.looked = true;
+    g.lookWaiting = false;
+    this.cover.hidden = true;
+    this.view.setHidden(false);
+    const now = performance.now();
+    const ms = g.look.s * 1000;
+    g.dealtAt = now;
+    g.lockUntil = now + ms;
+    if (g.look.inc) g.begin(now);
+    else g.clockFrom = now + ms; // a first move that beats the timer below still counts from the end of the look
+    clearTimeout(this.lookTimer);
+    this.lookTimer = setTimeout(() => {
+      if (this.game !== g) return;
+      g.lockUntil = 0;
+      g.begin(now + ms); // exclusive: the clock starts as the look ends, move or no move
+      if (this.root.hidden && g.status === "running") g.pause(); // the page was left during the look
+    }, ms);
   }
 
   renderSetup() {
@@ -230,6 +324,12 @@ export class PlayView {
       null,
       { label: "Speedrun", kbd: "F", title: "Bare board, instant slides, live splits, nothing else on screen", pressed: !!s.speedMode, onPick: () => setSpeedMode(this.store, !s.speedMode) },
       { label: "Coach", kbd: "C", title: "Flags every move that does not help and shows the better one", pressed: !!s.coachOn, onPick: () => this.toggleCoach() },
+      {
+        label: "Look time",
+        title: "The board is shown, every move is held for a set time, and the clock does not wait for your first move",
+        pressed: !!cleanLook(s.lookTime),
+        onPick: () => this.store.set("lookTime", cleanLook(s.lookTime) ? 0 : cleanLook(s.lookLast) || 0.5),
+      },
     ].filter((it) => it !== false);
     clear(this.controls).append(
       h("button", { class: "btn btn--primary", type: "button", onclick: fresh }, "New scramble", h("kbd", null, "Space")),
@@ -268,9 +368,11 @@ export class PlayView {
     board = null,
     label = "",
     marathon = false,
+    wait = false,
   } = {}) {
     if (!marathon) this.marathon = null;
     clearTimeout(this.autoNextTimer);
+    clearTimeout(this.lookTimer);
     this.countAbandoned();
     this.stopLoop();
     this.autoplaying = false;
@@ -309,6 +411,8 @@ export class PlayView {
     this.renderSide();
     this.fetchOptimal();
     if (this.s.modGhostHint) this.hint({ silent: true });
+    this.renderLook();
+    this.setupLook(wait);
   }
 
   // a game left behind with moves on it counts as given up
@@ -414,11 +518,13 @@ export class PlayView {
       if (this.autoplaying) return;
       if (g.status === "paused") return;
       if (g.status === "solved") return;
+      if (g.lockUntil && performance.now() < g.lockUntil) return; // still looking: a press this early is let go quietly
       if (!g.move(map[key])) audio.bump();
       return;
     }
     if (key === " ") {
       e.preventDefault();
+      if (g.lookWaiting) return this.startLook();
       this.newGame({ N: g.N, mode: "random" });
       return;
     }
@@ -500,6 +606,7 @@ export class PlayView {
         // swipe direction = tile direction, so the blank goes the other way
         const dir =
           Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 3) : dy > 0 ? 0 : 1;
+        if (g.lockUntil && performance.now() < g.lockUntil) return void (start = null); // still looking
         if (!g.move(dir, { source: "swipe" })) audio.bump();
       } else if (start.cell != null) this.moveCell(start.cell);
       start = null;
@@ -849,6 +956,7 @@ export class PlayView {
     const g = this.game;
     if (!g || g.status === "solved" || g.status === "failed" || this.autoplaying)
       return;
+    if (g.lockUntil && performance.now() < g.lockUntil) return; // the look holds the solver too
     this.autoplaying = true;
     this.renderControls();
     let res;
@@ -1250,6 +1358,8 @@ export class PlayView {
       practice: !!g.practice,
       coach: this.coach ? this.coach.summary() : null,
       inspect: g.inspect ?? null,
+      look: g.look ? g.look.s : null, // a forced look, in seconds, and whether it was on the clock
+      lookIn: g.look ? g.look.inc : null,
       input: Object.entries(g.src || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || "key",
     };
     g.solveId = solve.id;
@@ -1651,7 +1761,7 @@ export class PlayView {
         seed = decodeURIComponent(rest.join("/"));
       } catch (e) {}
       if (seed) {
-        this.newGame({ N, mode: "seed", seed });
+        this.newGame({ N, mode: "seed", seed, wait: true });
         history.replaceState(null, "", "#play");
         return;
       }
@@ -1668,12 +1778,12 @@ export class PlayView {
         board.every((v) => Number.isInteger(v) && v >= 0 && v < N * N) &&
         new Set(board).size === N * N;
       if (valid && E.isSolvable(board, N)) {
-        this.newGame({ N, mode: "custom", board });
+        this.newGame({ N, mode: "custom", board, wait: true });
         history.replaceState(null, "", "#play");
         return;
       }
     }
-    if (!this.game) this.newGame({ N: this.s.size });
+    if (!this.game) this.newGame({ N: this.s.size, wait: true });
     else this.renderSide();
   }
 
@@ -1684,7 +1794,14 @@ export class PlayView {
 
   onStore(e) {
     if (e.type === "settings") {
-      if (e.key === "coloring") this.view.setColoring(this.s.coloring);
+      if (e.key === "coloring") this.view.setColoring(this.ink());
+      if (e.key === "lookTime" || e.key === "lookClock") {
+        this.view.setColoring(this.ink());
+        this.renderControls();
+        // a look that changed is for the next board: a fresh one, face down until asked for
+        if (this.game && !this.root.hidden) this.newGame({ N: this.game.N, wait: true });
+        else this.renderLook();
+      }
       if (MOD_KEYS.includes(e.key) || e.key === "modBigBoards") {
         if (this.game && MOD_KEYS.some((k) => this.s[k]))
           this.game.modded = true;

@@ -65,8 +65,15 @@ run it. In that case use "Run from source" below.
   brings it back for the time that was left. The other three times in five the next
   round can be readied at once.
   A friend on an older version can join: the room falls back to what their version
-  knows (no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
+  knows (no look time before 5.13, no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
   race on 3x3 to 5x5 on 5.8) until they update.
+- **Look time**: a forced look, on Play (More, Look time) and as a room option in
+  every kind of 1v1 round but sabotage. The board is shown and every move is held
+  for the look: 0.1 s, 0.5 s, 1 s, 3 s, or any time you type up to a minute. Then
+  the solve is on, and the clock never waits for a first move. Inclusive, the look
+  is on the clock; exclusive, the clock starts as the look ends. The numbers stay
+  on the board, but no tile lights up for being home. In a room an exclusive look
+  is the end of the countdown, and a friend on 5.12 gets a plain countdown instead.
 - **Friends**: every device has a friend code. Swap codes or friend links once, and
   after that you see who is online and challenge them with one press.
 - **Engines**: eleven engine opponents from 400 to 2500, always there and offline, for
