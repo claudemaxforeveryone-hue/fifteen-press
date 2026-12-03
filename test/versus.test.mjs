@@ -360,11 +360,11 @@ test("both boards mark the same bonus tiles, and every one has to be earned", ()
     assert.ok(a.every((p) => M.powerEarned(p, solved, 0)), "a board showing the tile home is proof by itself");
     assert.equal(M.powerEarned(null, solved, 99), false);
     // a loss is sat through, by everyone but one
-    assert.equal(M.lossHold("Ada", false), M.LOSS_HOLD.round);
+    assert.equal(M.lossHold("Ada", false), 0, "a lost round is not sat through");
     assert.equal(M.lossHold("Ada", true), M.LOSS_HOLD.match);
-    assert.ok(M.LOSS_HOLD.round >= 5000 && M.LOSS_HOLD.match > M.LOSS_HOLD.round);
+    assert.ok(M.LOSS_HOLD.round === 0 && M.LOSS_HOLD.match === 24000);
     for (const name of ["Joseph", "joseph", "  JOSEPH "]) assert.equal(M.lossHold(name, true), 0, "Joseph is let off");
-    for (const name of ["Josephine", "Joseph 2", "", null, undefined]) assert.equal(M.lossHold(name, false), M.LOSS_HOLD.round);
+    for (const name of ["Josephine", "Joseph 2", "", null, undefined]) assert.equal(M.lossHold(name, true), M.LOSS_HOLD.match);
     assert.equal(M.powersHome(a, solved, new Set([a[0].tile])).length, a.length - 1, "a bonus is collected once");
   }
   assert.notDeepEqual(M.powerTiles("one", E.scrambleFromSeed("one", 5), 5), M.powerTiles("two", E.scrambleFromSeed("one", 5), 5));

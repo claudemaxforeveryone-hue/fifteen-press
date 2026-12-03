@@ -2996,7 +2996,7 @@ export class VersusView {
       /* nothing kept */
     }
     const left = until - Date.now();
-    if (left > 400 && left <= M.LOSS_HOLD.match && M.lossHold(this.myName || this.defaultName(), false)) return this.startHold(null, left);
+    if (left > 400 && left <= M.LOSS_HOLD.match && M.lossHold(this.myName || this.defaultName(), true)) return this.startHold(null, left);
     try {
       localStorage.removeItem(HOLD_KEY);
     } catch (e) {
