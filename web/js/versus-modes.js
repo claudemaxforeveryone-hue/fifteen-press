@@ -474,8 +474,11 @@ export function sabWalk(N, count, rnd = Math.random) {
   return out;
 }
 
-/** A loss is sat through before the next round can be readied: this long, in ms, for a round and for a match. */
-export const LOSS_HOLD = { round: 7000, match: 12000 };
+/**
+ * A lost match is sat through before anything else can be done: this long, in ms. A lost round is not (since
+ * 5.12.1, at the user's word): the next round can be readied at once, and a room of single rounds never holds.
+ */
+export const LOSS_HOLD = { round: 0, match: 24000 };
 /** The wait after a loss for the player with this name. The one called Joseph is let off. */
 // the last line of the loss screen. it is picked by the round's number, so it changes from loss to loss
 const TAUNTS = {
