@@ -20,6 +20,11 @@ export function typedLook(text) {
   return cleanLook(Number.isFinite(n) ? Math.max(0.1, n) : 0.1);
 }
 
+/** The look a room is played under, in seconds. A sabotage round has none: it has its own look at the swap. */
+export function lookOf(room) {
+  return room && room.mode !== "sab" ? cleanLook(room.look) : 0;
+}
+
 /** "0.5 s look, inclusive", or "" when it is off. */
 export function lookWords(look, inclusive) {
   const s = cleanLook(look);
@@ -32,7 +37,7 @@ export function lookWords(look, inclusive) {
  */
 export function leadSecs(room) {
   const lead = Number(room && room.lead) || 3;
-  const look = room ? cleanLook(room.look) : 0;
+  const look = lookOf(room);
   return look && !room.lookIn ? Math.max(lead, Math.ceil(look)) : lead;
 }
 

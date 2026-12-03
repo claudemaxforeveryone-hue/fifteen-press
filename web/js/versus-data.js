@@ -1,4 +1,4 @@
-import { cleanLook } from "./look.js";
+import { cleanLook, lookOf } from "./look.js";
 
 // What 1v1 remembers on this device: two ratings, the race log, the friends list and a few options.
 // One localStorage entry. Nothing here leaves the device except the name, friend code and rating a friend is shown.
@@ -137,7 +137,7 @@ export function v4Room(room) {
  * know, an inspection; an inclusive one a countdown with the board hidden.
  */
 export function v6Room(room) {
-  if (!room.look) return Object.assign({}, room, V6_OFF);
+  if (!lookOf(room)) return Object.assign({}, room, V6_OFF);
   return Object.assign({}, room, V6_OFF, { peek: !room.lookIn });
 }
 

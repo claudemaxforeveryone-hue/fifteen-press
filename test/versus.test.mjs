@@ -713,6 +713,14 @@ test("an exclusive look is the end of the countdown, and stretches one that is t
   assert.equal(L.leadSecs({ lead: 10, look: 60, lookIn: false }), 60);
   assert.equal(L.leadSecs({ lead: 3, look: 30, lookIn: true }), 3, "an inclusive look comes after go");
   assert.equal(L.leadSecs(null), 3);
+  // sabotage has its own look at the swap, and takes nothing from the room's
+  assert.equal(L.lookOf({ mode: "race", look: 2 }), 2);
+  assert.equal(L.lookOf({ mode: "sab", look: 2 }), 0);
+  assert.equal(L.lookOf(null), 0);
+  assert.equal(L.leadSecs({ mode: "sab", lead: 3, look: 30, lookIn: false }), 3);
+  const sab = D.v6Room(D.cleanRoom({ mode: "sab", look: 2, lookIn: true, peek: true }));
+  assert.equal(sab.peek, true, "and an older friend's sabotage round is as it was");
+  assert.equal(sab.look, 0);
 });
 
 test("a room keeps a clean look, and older friends get the nearest thing they know", () => {

@@ -261,7 +261,7 @@ export class PlayView {
     this.lookTimer = setTimeout(() => {
       if (this.game !== g) return;
       g.lockUntil = 0;
-      g.begin(now + ms); // exclusive: the clock starts as the look ends, move or no move
+      g.begin(Math.min(performance.now(), now + ms)); // exclusive: the clock starts as the look ends, move or no move
       if (this.root.hidden && g.status === "running") g.pause(); // the page was left during the look
     }, ms);
   }
@@ -418,7 +418,7 @@ export class PlayView {
   // a game left behind with moves on it counts as given up
   countAbandoned() {
     const g = this.game;
-    if (!g || g.counted || !g.moves.length) return;
+    if (!g || g.counted || (!g.moves.length && !g.look)) return; // under a look the clock ran, move or no move
     if (g.status === "running" || g.status === "paused" || (g.status === "solved" && g.autoSolved)) {
       g.counted = true;
       this.store.bump(g.N, "abandoned");
@@ -1050,6 +1050,7 @@ export class PlayView {
       // looking time: from the scramble landing to the first move (the clock is not running)
       const look = performance.now() - g.dealtAt;
       g.inspect = look < 10 * 60 * 1000 ? Math.round(look) : null;
+      if (g.look && g.look.inc) g.inspect = null; // a look on the clock is not looking before the clock
       this.store.bump(g.N, "started");
       this.view.setRunning(true);
       this.startLoop();

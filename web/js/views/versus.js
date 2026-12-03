@@ -16,7 +16,7 @@ import { BOTS, botById, nearestBot, typicalMs, planRace, BotRun, planOptimal, pl
 import { Presence, loadPeer, brokerOptions } from "../versus-friends.js";
 import { notice, confetti, countTo, shards, streak, ring, flash, letters, versusCard, toneOf, cannons, ash, finaleSky, timeRoll, matchPoint, finale, lossScreen } from "../versus-fx.js";
 import * as M from "../versus-modes.js";
-import { LOOKS, MAX_LOOK, typedLook, lookWords, leadSecs, LOOK_INK } from "../look.js";
+import { LOOKS, MAX_LOOK, typedLook, lookOf, lookWords, leadSecs, LOOK_INK } from "../look.js";
 import { run as engineRun, cancel as engineCancel, usingWorkers } from "../engine-client.js";
 import { motion, replay } from "../motion.js";
 
@@ -92,7 +92,7 @@ const roomWords = (room) => {
   const parts = [boardWords(room)];
   if (room.mode !== "race") parts.push(M.MODE_NAMES[room.mode].toLowerCase());
   parts.push(room.to ? `first to ${room.to}` : "single rounds");
-  if (room.look) parts.push(`${leadSecs(room)} s countdown`, lookWords(room.look, room.lookIn));
+  if (lookOf(room)) parts.push(`${leadSecs(room)} s countdown`, lookWords(room.look, room.lookIn));
   else parts.push(room.peek ? `${room.lead} s inspection` : `${room.lead} s countdown, board hidden`);
   if (room.mode === "opt") parts.push(`${span(room.limit)} to find it`);
   else {
@@ -261,7 +261,7 @@ export class VersusView {
   ink() {
     const r = this.round;
     const live = r && !r.winner && (this.phase === "countdown" || this.phase === "racing");
-    return live && r.rules.look ? LOOK_INK : this.s.coloring;
+    return live && r.look ? LOOK_INK : this.s.coloring;
   }
   paintInk() {
     const ink = this.ink();
@@ -1595,7 +1595,7 @@ export class VersusView {
         if (!r || msg.n !== r.n || r.opp.status !== "solving" || !(span0(msg.ms) > 0)) break;
         if (r.sab && r.sab.phase === "mix") break; // nothing can be solved before the boards change hands
         r.opp.status = "done";
-        r.opp.ms = span0(msg.ms);
+        r.opp.ms = Math.max(span0(msg.ms), r.look && r.look.inc ? r.look.ms : 0); // no solve is quicker than a look that holds every move
         r.opp.moves = whole(msg.m) ? msg.m : 0;
         if (r.mode === "blitz") {
           // boards put away, and how far into the next. a count nobody could reach is cut down, and a clock that
@@ -1987,7 +1987,7 @@ export class VersusView {
       if (!this.bot && this.oppV < PROTOCOL && !(r && r.winner)) {
         if (this.oppV < 2) text += " Their version is older: no room options or ratings until they update.";
         else if (this.oppV < 4) text += " Their version is older: no grief, optimal, big boards or extras until they update.";
-        else if (this.role === "host" && this.room.look && !this.rules.look) text += " Their version is older and has no look time: a plain countdown until they update.";
+        else if (this.role === "host" && lookOf(this.room) && !lookOf(this.rules)) text += " Their version is older and has no look time: a plain countdown until they update.";
         else if (this.role === "host" && this.rules.mode !== this.room.mode) text += ` Their version is older and has no ${M.MODE_NAMES[this.room.mode].toLowerCase()} rounds: a plain race until they update.`;
       }
       // an optimal room with a friend from before the lock decided a tie
@@ -2231,10 +2231,10 @@ export class VersusView {
         h("span", { class: "label" }, "first to"),
         h("div", { class: "vs-optrow" }, seg(targets.map((n) => ({ value: n, label: n ? String(n) : "off", title: n ? `a match is first to ${n} rounds` : "single rounds, no match" })), rules.to, pick("to"), "Match length"), custom),
       ),
-      opt(rules.peek && !rules.look ? "inspection" : "countdown", seg(leads.map((n) => ({ value: n, label: `${n} s` })), rules.lead, pick("lead"), "Countdown")),
+      opt(rules.peek && !lookOf(rules) ? "inspection" : "countdown", seg(leads.map((n) => ({ value: n, label: `${n} s` })), rules.lead, pick("lead"), "Countdown")),
     );
     // the forced look: the board is turned over, every move is held for this long, then it is on
-    if (this.bot || !this.oppName || this.oppV >= 7) {
+    if (rules.mode !== "sab" && (this.bot || !this.oppName || this.oppV >= 7)) {
       const typed = h("input", {
         class: "vs-num",
         type: "number",
@@ -2288,7 +2288,7 @@ export class VersusView {
     const body = h(
       "div",
       { class: "more-body vs-morebody" },
-      rules.look ? null : toggle("Show the board during the countdown", rules.peek, pick("peek")),
+      lookOf(rules) ? null : toggle("Show the board during the countdown", rules.peek, pick("peek")),
       !old && timed && rules.mode !== "fog" ? toggle("Hide the numbers", rules.blind, pick("blind")) : null,
       !old && level
         ? h(
@@ -2537,7 +2537,7 @@ export class VersusView {
       opp: { status: "solving", ms: 0, moves: 0, passed: false, best: null, bestAt: 0, board: board.slice() },
     };
     // a forced look. A sabotage round starts from the solved board and has its own look at the swap
-    if (rules.look && r.mode !== "sab") r.look = { ms: rules.look * 1000, inc: !!rules.lookIn, shown: false };
+    if (lookOf(rules)) r.look = { ms: lookOf(rules) * 1000, inc: !!rules.lookIn, shown: false };
     if (r.mode === "ladder") {
       r.stages = M.ladderSizes(rules.from, rules.top);
       r.stage = 0; // the board I am on
@@ -2575,7 +2575,7 @@ export class VersusView {
     if (!this.view) this.renderRoom();
     this.hideVerdict();
     this.clearRoundFx();
-    let covered = rules.look ? true : !rules.peek; // with a look the board is face down until the look itself
+    let covered = r.look ? true : !rules.peek; // with a look the board is face down until the look itself
     this.paintInk();
     this.view.clearProofed();
     this.view.fast = !!this.s.speedMode && rules.mode !== "fog"; // the quick paint skips what fog needs redrawn
@@ -2629,7 +2629,7 @@ export class VersusView {
         }
       }
       // a short look has to start on time, to the frame
-      this.later(tick, Math.min(r.look && !r.look.shown && !r.look.inc ? 16 : 50, left));
+      this.later(tick, Math.min(r.look && !r.look.shown && !r.look.inc ? Math.max(1, Math.min(16, left - r.look.ms)) : 50, left));
     };
     tick();
   }
@@ -2659,24 +2659,30 @@ export class VersusView {
     if (r.look && r.look.inc) r.lookUntil = this.goAt + r.look.ms; // on the clock, and no move until it is over
     const fog = r.mode === "fog";
     const blind = !!rules.blind && r.mode !== "opt" && !fog && !r.sab; // in a sabotage round the numbers go dark when the race starts
-    this.view.setMods({ "mod-blind": blind, "mod-fog": fog });
-    this.oppView.setMods({ "mod-blind": blind, "mod-fog": fog });
-    if (fog) this.fogIn();
+    const dim = () => {
+      this.view.setMods({ "mod-blind": blind, "mod-fog": fog });
+      this.oppView.setMods({ "mod-blind": blind, "mod-fog": fog });
+      if (fog) this.fogIn();
+      this.oppView.setRunning(blind);
+    };
+    // a look on the clock is a look at the numbers: hidden numbers and fog come down as it ends
+    if (r.lookUntil && (blind || fog)) this.later(() => this.round === r && this.phase === "racing" && !r.winner && dim(), r.look.ms);
+    else dim();
     this.view.setRunning(true);
-    this.oppView.setRunning(blind);
     if (this.prefs.sounds) audio.go();
     else audio.thunk();
     if (this.prefs.fx) ring(this.boardWrap);
 
     // a head start: the one without it sits the first seconds out
     const head = this.headFor(rules);
+    const looked = r.lookUntil ? r.look.ms : 0; // everyone sits out a look on the clock; the head start comes after it
     if (head === "opp") {
-      r.heldUntil = this.goAt + rules.hs * 1000;
+      r.heldUntil = this.goAt + looked + rules.hs * 1000;
       r.heldMs = rules.hs * 1000;
       r.heldSec = 0;
       this.boardWrap.classList.add("is-held");
     } else if (head === "me") {
-      r.oppHeldUntil = this.goAt + rules.hs * 1000;
+      r.oppHeldUntil = this.goAt + looked + rules.hs * 1000;
       this.oppWrap.classList.add("is-held");
     }
     if (rules.cap && r.mode !== "opt" && r.mode !== "blitz" && !r.sab) r.capAt = this.goAt + rules.cap * 1000;
