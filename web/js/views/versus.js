@@ -16,7 +16,7 @@ import { BOTS, botById, nearestBot, typicalMs, planRace, BotRun, planOptimal, pl
 import { Presence, loadPeer, brokerOptions } from "../versus-friends.js";
 import { notice, confetti, countTo, shards, streak, ring, flash, letters, versusCard, toneOf, cannons, ash, finaleSky, timeRoll, matchPoint, finale, lossScreen } from "../versus-fx.js";
 import * as M from "../versus-modes.js";
-import { LOOKS, MAX_LOOK, typedLook, lookOf, lookWords, LOOK_INK } from "../look.js";
+import { LOOKS, MAX_LOOK, typedLook, lookOf, lookWords, LOOK_INK, showFor } from "../look.js";
 import { run as engineRun, cancel as engineCancel, usingWorkers } from "../engine-client.js";
 import { motion, replay } from "../motion.js";
 
@@ -286,6 +286,7 @@ export class VersusView {
     return id;
   }
   clearTimers() {
+    this.lookStop?.();
     for (const id of this.timers) clearTimeout(id);
     this.timers.clear();
     cancelAnimationFrame(this.raf);
@@ -2652,8 +2653,11 @@ export class VersusView {
     this.fuseEl.hidden = true;
     this.view.setHidden(false);
     this.oppView.setHidden(false);
-    if (r.look || !rules.peek) this.view.enter();
-    if (r.look) r.lookUntil = this.goAt + r.look.ms; // on the clock, and no move until it is over
+    this.view.snap(!!r.look);
+    this.oppView.snap(!!r.look);
+    if (r.look) this.view.settle(); // the whole board from the first frame: an entrance would eat a short look
+    else if (!rules.peek) this.view.enter();
+    if (r.look) r.lookUntil = Infinity; // on the clock, and no move until it is over
     const fog = r.mode === "fog";
     // in a sabotage round the numbers go dark when the race starts. a look always ends in the dark
     const blind = ((!!rules.blind && r.mode !== "opt") || !!r.look) && !fog && !r.sab;
@@ -2664,8 +2668,20 @@ export class VersusView {
       this.oppView.setRunning(blind);
     };
     // a look is a look at the numbers: hidden numbers and fog come down as it ends
-    if (r.lookUntil && (blind || fog)) this.later(() => this.round === r && this.phase === "racing" && !r.winner && dim(), r.look.ms);
-    else dim();
+    // counted in frames the screen draws, so a short look is never nothing and never a frame more
+    if (r.look) {
+      this.lookStop?.();
+      this.lookStop = showFor(
+        r.look.ms,
+        () => {},
+        (t) => {
+          if (this.round !== r) return;
+          r.lookUntil = t;
+          if ((blind || fog) && this.phase === "racing" && !r.winner) dim();
+        },
+      );
+      if (!blind && !fog) dim();
+    } else dim();
     this.view.setRunning(true);
     if (this.prefs.sounds) audio.go();
     else audio.thunk();
