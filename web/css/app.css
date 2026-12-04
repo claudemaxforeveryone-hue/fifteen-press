@@ -973,6 +973,75 @@ input[type="checkbox"]:checked::after {
   align-items: center;
   justify-content: space-between;
 }
+/* the options under the sizes: the look, and every mod as a switch. Shut, they are one word at the end of the size row */
+.play-optsbtn {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 4px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  text-transform: lowercase;
+  color: var(--ink-3);
+  transition: color 150ms var(--ease-out);
+}
+.play-optsbtn::before {
+  content: "+";
+  width: 8px;
+  text-align: center;
+}
+.play-optsbtn[aria-expanded="true"]::before {
+  content: "\2212";
+}
+.play-optsbtn:hover,
+.play-optsbtn[aria-expanded="true"] {
+  color: var(--ink);
+}
+.play-optsbtn b {
+  font-weight: 600;
+  color: var(--spot);
+}
+.play-opts {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.play-opts[hidden] {
+  display: none;
+}
+.play-opt {
+  display: grid;
+  grid-template-columns: 9ch minmax(0, 1fr);
+  gap: 2px 12px;
+  align-items: baseline;
+}
+.play-optset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  align-items: center;
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .play-opt {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* hidden numbers: dark from the clock starting, or a look ending, until the solve is over */
+.mod-dark .tile .num {
+  opacity: 0;
+}
+input.look-num {
+  width: 60px;
+  min-height: 28px;
+  padding: 0 4px;
+  font-size: 12px;
+  text-align: center;
+}
 /* the clock is the one big number on the screen */
 .ticket {
   width: 100%;

@@ -1,3 +1,5 @@
+import { cleanLook, lookOf } from "./look.js";
+
 // What 1v1 remembers on this device: two ratings, the race log, the friends list and a few options.
 // One localStorage entry. Nothing here leaves the device except the name, friend code and rating a friend is shown.
 
@@ -32,7 +34,9 @@ export const LADDER_FROM = [3, 4, 5, 6, 7, 8, 9];
 export const LADDER_TOP = [4, 5, 6, 7, 8, 9, 10];
 export const SWAPS = [5, 10, 20];
 export const MATES = ["wick", "lantern", "kiln", "furnace", "nova"];
-export const V5_OFF = { from: 3, top: 5, swap: 10, mate: "lantern" };
+export const V5_OFF = { from: 3, top: 5, swap: 10, mate: "lantern", look: 0, lookIn: true };
+// 5.13: a forced look (see look.js). Off, for a friend who has never heard of it
+export const V6_OFF = { look: 0, lookIn: true };
 // everything 5.9 added, switched off: what a room looks like to an older version
 export const V4_OFF = { mode: "race", hs: 0, hsFor: "guest", cap: 0, blind: false, pace: "normal", limit: 60 };
 
@@ -103,6 +107,8 @@ export function cleanRoom(room, base) {
   if (LADDER_TOP.includes(room.top)) out.top = room.top;
   if (SWAPS.includes(room.swap)) out.swap = room.swap;
   if (MATES.includes(room.mate)) out.mate = room.mate;
+  if (room.look != null) out.look = cleanLook(room.look);
+  if (typeof room.lookIn === "boolean") out.lookIn = room.lookIn;
   // a climb goes up: at least two boards
   if (out.top <= out.from) out.top = out.from + 1;
   // the shortest solution is only known for the small boards
@@ -126,9 +132,15 @@ export function v4Room(room) {
   return Object.assign({}, room, V5_OFF, { mode: MODES_V4.includes(room.mode) ? room.mode : "race" });
 }
 
+/** The same room for a friend on 5.12, who has no forced look: a plain countdown with the board hidden. */
+export function v6Room(room) {
+  if (!lookOf(room)) return Object.assign({}, room, V6_OFF);
+  return Object.assign({}, room, V6_OFF, { peek: false });
+}
+
 /** The same room, cut down to what a friend on 5.10 or 5.11 can play: no blitz, no sabotage. */
 export function v5Room(room) {
-  return Object.assign({}, room, { mode: MODES_V5.includes(room.mode) ? room.mode : "race" });
+  return Object.assign(v6Room(room), { mode: MODES_V5.includes(room.mode) ? room.mode : "race" });
 }
 
 /** The board a round starts on: a ladder starts at the bottom of its climb. */

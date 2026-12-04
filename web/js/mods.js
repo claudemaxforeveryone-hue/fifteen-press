@@ -29,6 +29,11 @@ export const MOD_GROUPS = [
     name: "Memory and sight",
     mods: [
       {
+        key: "modBlind",
+        name: "Hide the numbers",
+        text: "The numbers go dark as the clock starts, or as a look ends. Solve it from memory.",
+      },
+      {
         key: "modFog",
         name: "Fog",
         text: "Only the tiles touching the gap show their numbers.",
@@ -77,6 +82,11 @@ export const MOD_GROUPS = [
         key: "modNoWrong",
         name: "Sudden death",
         text: "One move away from the goal and the run is over. 3×3 and 4×4 only.",
+      },
+      {
+        key: "modClimb",
+        name: "Climb",
+        text: "Three boards back to back, each one a size bigger.",
       },
       {
         key: "modMarathon",

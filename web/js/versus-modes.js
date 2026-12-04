@@ -475,10 +475,12 @@ export function sabWalk(N, count, rnd = Math.random) {
 }
 
 /**
- * A lost match is sat through before anything else can be done: this long, in ms. A lost round is not (since
- * 5.12.1, at the user's word): the next round can be readied at once, and a room of single rounds never holds.
+ * A loss may have to be sat through before anything else can be done: this long, in ms, for a lost round and for
+ * a lost match. Whether it is comes down to a roll of the dice after every loss (since 5.12.2, at the user's
+ * word: "1/2.5"): LOSS_ODDS is the chance that it lands.
  */
-export const LOSS_HOLD = { round: 0, match: 24000 };
+export const LOSS_HOLD = { round: 6000, match: 10000 };
+export const LOSS_ODDS = 1 / 2.5;
 /** The wait after a loss for the player with this name. The one called Joseph is let off. */
 // the last line of the loss screen. it is picked by the round's number, so it changes from loss to loss
 const TAUNTS = {
@@ -503,7 +505,12 @@ export function lossTaunt(n, kind) {
   return pool[Math.abs(Math.floor(Number(n)) || 0) % pool.length];
 }
 
-export function lossHold(name, match) {
+/**
+ * How long this loss is sat through, 0 for not at all. `roll` is the dice, a number from 0 up to 1: the screen
+ * comes when it is under LOSS_ODDS.
+ */
+export function lossHold(name, match, roll = Math.random()) {
   if (String(name == null ? "" : name).trim().toLowerCase() === "joseph") return 0;
+  if (!(roll < LOSS_ODDS)) return 0;
   return match ? LOSS_HOLD.match : LOSS_HOLD.round;
 }

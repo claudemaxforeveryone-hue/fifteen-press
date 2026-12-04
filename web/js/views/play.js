@@ -11,7 +11,7 @@ import {
   pctFine,
 } from "../stats.js";
 import * as audio from "../audio.js";
-import { MODS, VIEW_MODS, timeLimit, budgetFor } from "../mods.js";
+import { MODS, MOD_GROUPS, VIEW_MODS, timeLimit, budgetFor } from "../mods.js";
 import { setSpeedMode, setPractice, setCoach } from "../speed.js";
 import { submit as submitGlobal } from "../global.js";
 import { h, clear, seg, menu, toast, copyText, todayKey, relDate } from "../ui.js";
@@ -22,6 +22,7 @@ import { syncSoon } from "../sync.js";
 import { soloHistory, soloRated, signed } from "../solo-rating.js";
 import { Coach, COACH_TARGETS, COACH_LEVELS, coachAvailable } from "../coach.js";
 import { planFor, stageIndex, splitsOf, averageSplits, METHODS } from "../steps.js";
+import { LOOKS, MAX_LOOK, cleanLook, typedLook, LOOK_INK } from "../look.js";
 
 const LIVE = {
   tps: "Tiles/sec",
@@ -77,6 +78,7 @@ export class PlayView {
   build() {
     clear(this.root);
     this.setupRow = h("div", { class: "setup-row" });
+    this.optsEl = h("div", { class: "play-opts" });
     this.timeEl = h("div", { class: "figure timer is-ready" }, "0.00");
     this.movesEl = h("div", { class: "figure" }, "0");
     this.tpsEl = h("div", { class: "figure" }, "0.0");
@@ -116,7 +118,7 @@ export class PlayView {
     });
     this.cover = h("div", { class: "cover", hidden: true });
     this.setCover("Paused", "Press P or click to resume");
-    this.cover.addEventListener("click", () => this.togglePause());
+    this.cover.addEventListener("click", () => (this.game && this.game.lookWaiting ? this.startLook() : this.togglePause()));
     this.view.root.appendChild(this.cover);
     this.bindSwipe();
 
@@ -142,6 +144,7 @@ export class PlayView {
           "div",
           { class: "play-main" },
           this.setupRow,
+          this.optsEl,
           this.ticket,
           h(
             "div",
@@ -169,7 +172,143 @@ export class PlayView {
     );
     this.renderSetup();
     this.renderControls();
-    this.view.setColoring(this.s.coloring);
+    this.view.setColoring(this.ink());
+  }
+
+  /* ---------- the options under the sizes: the look, and every mod ---------- */
+
+  // with a look on or the numbers hidden, no tile lights up for being home
+  ink() {
+    return cleanLook(this.s.lookTime) || this.s.modBlind ? LOOK_INK : this.s.coloring;
+  }
+
+  renderOpts() {
+    const s = this.s;
+    const look = cleanLook(s.lookTime);
+    const set = (v) => {
+      const next = cleanLook(v);
+      if (next) this.store.set("lookLast", next);
+      this.store.set("lookTime", next);
+    };
+    const typed = h("input", {
+      class: "look-num",
+      type: "number",
+      min: "0.1",
+      max: String(MAX_LOOK),
+      step: "0.1",
+      inputMode: "decimal",
+      placeholder: "other",
+      value: look && !LOOKS.includes(look) ? String(look) : "",
+      title: `any look from 0.1 s to ${MAX_LOOK} s`,
+      "aria-label": "Look time in seconds",
+      onchange: (e) => {
+        // once: taking the box off the page can fire this a second time
+        if (e.target.dataset.done) return;
+        e.target.dataset.done = "1";
+        const text = e.target.value.trim();
+        if (text !== "") set(typedLook(text));
+        if (e.target.isConnected) this.renderOpts(); // nothing changed: put the box back as it was
+      },
+    });
+    const row = (label, title, ...kids) => h("div", { class: "play-opt" }, h("span", { class: "label", title: title || null }, label), h("div", { class: "play-optset" }, ...kids));
+    // a mod is a switch: any number of them can be on
+    const chips = (name, groups) =>
+      h(
+        "div",
+        { class: "seg", role: "group", "aria-label": name },
+        ...MOD_GROUPS.filter((grp) => groups.includes(grp.name))
+          .flatMap((grp) => grp.mods)
+          .map((m) => h("button", { type: "button", "aria-pressed": String(!!s[m.key]), title: m.text, onclick: () => this.store.set(m.key, !s[m.key]) }, m.name)),
+      );
+    const open = !!s.playOpts;
+    this.optsEl.hidden = !open;
+    clear(this.optsEl);
+    if (open)
+      this.optsEl.append(
+        row(
+          "look",
+          "The board is shown and every move is held for this long. The look is on the clock.",
+          seg(LOOKS.map((x) => ({ value: x, label: x ? `${x} s` : "off" })), look, set, "Look time"),
+          typed,
+        ),
+        look
+          ? row(
+              "clock",
+              null,
+              seg(
+                [
+                  { value: "in", label: "inclusive", title: "The look counts, then the clock waits for your first move" },
+                  { value: "ex", label: "exclusive", title: "The clock runs from the moment the board shows, first move or not" },
+                ],
+                s.lookClock === "ex" ? "ex" : "in",
+                (v) => this.store.set("lookClock", v),
+                "What the clock does after the look",
+              ),
+            )
+          : null,
+        row("sight", null, chips("Memory and sight", ["Memory and sight"])),
+        row("rules", null, chips("Rules", ["Rules"])),
+        row("board", null, chips("Board", ["Twisted board", "Boards"])),
+        row("training", null, chips("Training", ["Training"])),
+      );
+    if (this.optsBtn && this.optsBtn.isConnected) this.optsBtn.replaceWith(this.optsButton());
+  }
+
+  // the way into the options, at the end of the size row: it says how many are on
+  optsButton() {
+    const s = this.s;
+    const on = MODS.filter((m) => !m.free && s[m.key]).length + (cleanLook(s.lookTime) ? 1 : 0);
+    return (this.optsBtn = h(
+      "button",
+      { class: "play-optsbtn", type: "button", "aria-expanded": String(!!s.playOpts), title: "Look time, hidden numbers and every mod", onclick: () => this.store.set("playOpts", !s.playOpts) },
+      "options",
+      on ? h("b", { class: "tnum" }, String(on)) : null,
+    ));
+  }
+
+  // the numbers of a hidden-numbers solve: dark from the clock starting (or a look ending) until it is over
+  setDark(on) {
+    this.view.setMods({ "mod-dark": !!on && !!this.s.modBlind });
+  }
+
+  // a new board under a look. `wait` holds it face down until Space or a click: for a board nobody asked for just now
+  setupLook(wait) {
+    clearTimeout(this.lookTimer);
+    const g = this.game;
+    const s = cleanLook(this.s.lookTime);
+    if (!s) return;
+    g.look = { s, inc: this.s.lookClock !== "ex" };
+    g.lockUntil = Infinity;
+    if (!wait) return this.startLook();
+    g.lookWaiting = true;
+    this.setCover("Look", matchMedia("(pointer: coarse)").matches ? "tap" : "space");
+    this.view.setHidden(true);
+    this.cover.hidden = false;
+  }
+
+  startLook() {
+    const g = this.game;
+    if (!g || !g.look || g.status !== "ready" || g.looked) return;
+    g.looked = true;
+    g.lookWaiting = false;
+    this.cover.hidden = true;
+    this.view.setHidden(false);
+    const now = performance.now();
+    const ms = g.look.s * 1000;
+    g.dealtAt = now;
+    g.lockUntil = now + ms;
+    if (g.look.inc) {
+      // inclusive: the look goes on the clock, which then stands still until the first move
+      g.lead = ms;
+      g.leadFrom = now;
+      this.startLoop();
+    } else g.begin(now); // exclusive: the clock runs from here and does not stop
+    clearTimeout(this.lookTimer);
+    this.lookTimer = setTimeout(() => {
+      if (this.game !== g) return;
+      g.lockUntil = 0;
+      if (g.status !== "solved" && g.status !== "failed") this.setDark(true); // paused too: it is dark when it comes back
+    }, ms);
   }
 
   renderSetup() {
@@ -195,16 +334,14 @@ export class PlayView {
             { class: "tag play-kind", type: "button", title: "Back to random scrambles", onclick: () => this.newGame({ N, mode: "random" }) },
             mode === "daily" ? "daily scramble" : mode === "custom" ? "set board" : "seed",
           ),
+      this.optsButton(),
     );
     const on = MODS.filter((m) => !m.free && this.s[m.key]);
     if (this.modsEl) {
       clear(this.modsEl);
       this.modsEl.hidden = !on.length;
       if (on.length)
-        this.modsEl.append(
-          "Mods: " + on.map((m) => m.name).join(", ") + " · ",
-          h("a", { href: "#lab" }, "change"),
-        );
+        this.modsEl.append("Mods: " + on.map((m) => m.name).join(", "));
     }
   }
 
@@ -216,7 +353,7 @@ export class PlayView {
     const s = this.s;
     const fresh = () =>
       this.newGame({
-        N: this.game.N,
+        N: this.game.climbBase || this.game.N,
         mode: this.game.mode === "daily" || this.game.mode === "seed" || this.game.mode === "custom" ? "random" : this.game.mode,
       });
     const items = [
@@ -268,9 +405,13 @@ export class PlayView {
     board = null,
     label = "",
     marathon = false,
+    climb = false,
+    wait = false,
   } = {}) {
     if (!marathon) this.marathon = null;
+    if (!climb) this.climb = null;
     clearTimeout(this.autoNextTimer);
+    clearTimeout(this.lookTimer);
     this.countAbandoned();
     this.stopLoop();
     this.autoplaying = false;
@@ -282,6 +423,7 @@ export class PlayView {
     if (this.game && this.game.status === "paused") this.view.setHidden(false);
     this.game = new Game({ N, board, seed, mode, label });
     this.game.dealtAt = performance.now();
+    this.game.climbBase = climb && this.climb ? this.climb.base : null; // the size a climb goes back to
     this.game.src = { key: 0, pointer: 0, swipe: 0 };
     this.game.practice = !!this.s.practiceOn && !this.s.speedMode;
     this.game.modded = this.game.practice || MOD_KEYS.some((k) => this.s[k]);
@@ -309,12 +451,15 @@ export class PlayView {
     this.renderSide();
     this.fetchOptimal();
     if (this.s.modGhostHint) this.hint({ silent: true });
+    this.setDark(false);
+    this.renderOpts();
+    this.setupLook(wait);
   }
 
   // a game left behind with moves on it counts as given up
   countAbandoned() {
     const g = this.game;
-    if (!g || g.counted || !g.moves.length) return;
+    if (!g || g.counted || (!g.moves.length && !g.look)) return; // under an exclusive look the clock ran, move or no move
     if (g.status === "running" || g.status === "paused" || (g.status === "solved" && g.autoSolved)) {
       g.counted = true;
       this.store.bump(g.N, "abandoned");
@@ -324,7 +469,7 @@ export class PlayView {
   restart() {
     if (!this.game) return;
     const { N, start, seed, mode, label } = this.game;
-    this.newGame({ N, board: start, seed, mode, label });
+    this.newGame({ N, board: start, seed, mode, label, climb: !!this.climb && this.game.climbBase != null }); // a climb goes on
   }
 
   fetchOptimal() {
@@ -414,12 +559,14 @@ export class PlayView {
       if (this.autoplaying) return;
       if (g.status === "paused") return;
       if (g.status === "solved") return;
+      if (g.lockUntil && performance.now() < g.lockUntil) return; // still looking: a press this early is let go quietly
       if (!g.move(map[key])) audio.bump();
       return;
     }
     if (key === " ") {
       e.preventDefault();
-      this.newGame({ N: g.N, mode: "random" });
+      if (g.lookWaiting) return this.startLook();
+      this.newGame({ N: g.climbBase || g.N, mode: "random" });
       return;
     }
     if (key === "f") {
@@ -500,6 +647,7 @@ export class PlayView {
         // swipe direction = tile direction, so the blank goes the other way
         const dir =
           Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 3) : dy > 0 ? 0 : 1;
+        if (g.lockUntil && performance.now() < g.lockUntil) return void (start = null); // still looking
         if (!g.move(dir, { source: "swipe" })) audio.bump();
       } else if (start.cell != null) this.moveCell(start.cell);
       start = null;
@@ -849,6 +997,7 @@ export class PlayView {
     const g = this.game;
     if (!g || g.status === "solved" || g.status === "failed" || this.autoplaying)
       return;
+    if (g.lockUntil && performance.now() < g.lockUntil) return; // the look holds the solver too
     this.autoplaying = true;
     this.renderControls();
     let res;
@@ -942,6 +1091,8 @@ export class PlayView {
       // looking time: from the scramble landing to the first move (the clock is not running)
       const look = performance.now() - g.dealtAt;
       g.inspect = look < 10 * 60 * 1000 ? Math.round(look) : null;
+      if (g.look && !g.look.inc) g.inspect = null; // the clock ran from the board: there was no looking before it
+      if (!g.look) this.setDark(true); // with a look the numbers go dark as it ends, which may be before this
       this.store.bump(g.N, "started");
       this.view.setRunning(true);
       this.startLoop();
@@ -962,8 +1113,10 @@ export class PlayView {
       if (g.pendingFail) g.fail(g.pendingFail);
     } else if (type === "solved") {
       this.view.setRunning(false);
+      this.setDark(false);
       this.onSolved();
     } else if (type === "failed") {
+      this.setDark(false);
       this.onFailed(data.reason);
     }
   }
@@ -1060,14 +1213,40 @@ export class PlayView {
     this.view.markHint(null);
     audio.fail();
     this.marathon = null;
+    this.climb = null;
     this.setCover("Run over", reason + " Space for a new scramble, R to retry.");
     this.cover.classList.add("cover--over");
     this.cover.hidden = false;
     this.renderControls();
   }
 
+  // Climb: three boards, each a size bigger, the next one up as soon as one is solved.
+  climbStep(solve) {
+    const top = this.s.modBigBoards ? 10 : 7;
+    let c = this.climb;
+    if (!c || c.at !== solve.N) c = this.climb = { base: solve.N, at: solve.N, n: 0, total: 0, moves: 0 };
+    c.n++;
+    c.total += solve.duration;
+    c.moves += solve.moveCount;
+    if (c.n < 3 && solve.N < top) {
+      c.at = solve.N + 1;
+      toast(`Climb ${c.n} of 3 · ${fmtTime(c.total)} s so far`);
+      setTimeout(() => {
+        if (this.game && this.game.solveId === solve.id && this.s.modClimb && this.climb === c) this.newGame({ N: c.at, climb: true });
+      }, 900);
+    } else {
+      toast(`Climb done: ${c.n} boards in ${fmtTime(c.total)} s, ${c.moves} moves`);
+      this.climb = null;
+    }
+  }
+
   // Marathon: five in a row, the next scramble starts as soon as one is solved.
   marathonStep(solve) {
+    if (this.s.modClimb) {
+      this.marathon = null;
+      return this.climbStep(solve);
+    }
+    this.climb = null;
     if (!this.s.modMarathon) {
       this.marathon = null;
       return;
@@ -1250,6 +1429,8 @@ export class PlayView {
       practice: !!g.practice,
       coach: this.coach ? this.coach.summary() : null,
       inspect: g.inspect ?? null,
+      look: g.look ? g.look.s : null, // a forced look, in seconds, and whether it was on the clock
+      lookIn: g.look ? g.look.inc : null,
       input: Object.entries(g.src || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || "key",
     };
     g.solveId = solve.id;
@@ -1651,7 +1832,7 @@ export class PlayView {
         seed = decodeURIComponent(rest.join("/"));
       } catch (e) {}
       if (seed) {
-        this.newGame({ N, mode: "seed", seed });
+        this.newGame({ N, mode: "seed", seed, wait: true });
         history.replaceState(null, "", "#play");
         return;
       }
@@ -1668,12 +1849,12 @@ export class PlayView {
         board.every((v) => Number.isInteger(v) && v >= 0 && v < N * N) &&
         new Set(board).size === N * N;
       if (valid && E.isSolvable(board, N)) {
-        this.newGame({ N, mode: "custom", board });
+        this.newGame({ N, mode: "custom", board, wait: true });
         history.replaceState(null, "", "#play");
         return;
       }
     }
-    if (!this.game) this.newGame({ N: this.s.size });
+    if (!this.game) this.newGame({ N: this.s.size, wait: true });
     else this.renderSide();
   }
 
@@ -1684,8 +1865,17 @@ export class PlayView {
 
   onStore(e) {
     if (e.type === "settings") {
-      if (e.key === "coloring") this.view.setColoring(this.s.coloring);
+      if (e.key === "coloring" || e.key === "modBlind") this.view.setColoring(this.ink());
+      if (e.key === "playOpts") this.renderOpts();
+      if (e.key === "lookTime" || e.key === "lookClock") {
+        this.view.setColoring(this.ink());
+        // a look that changed is for the next board: a fresh one, face down until asked for
+        if (this.game && !this.root.hidden) this.newGame({ N: this.game.climbBase || this.game.N, wait: true });
+        else this.renderOpts();
+      }
       if (MOD_KEYS.includes(e.key) || e.key === "modBigBoards") {
+        this.renderOpts();
+        if (e.key === "modBlind") this.setDark(this.game && (this.game.status === "running" || this.game.status === "paused") && !(this.game.lockUntil && performance.now() < this.game.lockUntil));
         if (this.game && MOD_KEYS.some((k) => this.s[k]))
           this.game.modded = true;
         this.renderSetup();
