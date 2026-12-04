@@ -67,6 +67,11 @@ run it. In that case use "Run from source" below.
   A friend on an older version can join: the room falls back to what their version
   knows (no look time before 5.13, no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
   race on 3x3 to 5x5 on 5.8) until they update.
+- **True blind**: a 3x3 on the Blind page. Memorise for a time you pick or type
+  (0.1 s up to 10 minutes), then the numbers go dark for good and only the shapes
+  move. No home lights, no peeks, no undo, no same scramble again, and it never
+  stops by itself: you press Enter when you think it is solved, and a wrong call
+  is a DNF. Its records are kept apart.
 - **A scramble counts once**: a restart, a retry after a run is over, a daily
   played again or a seed typed again is kept, tagged as a repeat, and never
   counted toward averages, records, ratings or the leaderboard.
