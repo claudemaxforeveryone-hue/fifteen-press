@@ -67,6 +67,9 @@ run it. In that case use "Run from source" below.
   A friend on an older version can join: the room falls back to what their version
   knows (no look time before 5.13, no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
   race on 3x3 to 5x5 on 5.8) until they update.
+- **A scramble counts once**: a restart, a retry after a run is over, a daily
+  played again or a seed typed again is kept, tagged as a repeat, and never
+  counted toward averages, records, ratings or the leaderboard.
 - **Options on Play**: one press at the end of the size row opens every option
   on the main screen: look time, hidden numbers, fog, vanish on home, mirror,
   upside down, move budget, time attack, sudden death, marathon, a climb (three

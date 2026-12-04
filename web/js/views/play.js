@@ -159,6 +159,12 @@ export class PlayView {
               h("strong", null, "Practice"),
               " · not counted in your stats",
             )),
+            (this.repeatEl = h(
+              "p",
+              { class: "practice-bar", hidden: true, title: "This scramble was seen before. The solve is saved but does not count toward your averages, records or stats." },
+              h("strong", null, "Seen before"),
+              " · not counted",
+            )),
             (this.modsEl = h("p", { class: "mods-on", hidden: true })),
           ),
           this.boardWrap,
@@ -173,6 +179,39 @@ export class PlayView {
     this.renderSetup();
     this.renderControls();
     this.view.setColoring(this.ink());
+  }
+
+  /* ---------- a scramble counts once ---------- */
+
+  // every board this profile has had in front of it: its own solves, and the boards shown on this device
+  seenSet() {
+    const pid = this.store.state.activeProfile;
+    if (this.seen && this.seen.pid === pid) return this.seen.keys;
+    const keys = new Set();
+    for (const s of this.store.solves({})) if (s.profileId === pid && Array.isArray(s.start)) keys.add(s.N + ":" + s.start.join(","));
+    try {
+      const kept = JSON.parse(localStorage.getItem("fifteen.seen") || "{}")[pid];
+      if (Array.isArray(kept)) for (const k of kept) keys.add(k);
+    } catch (e) {}
+    this.seen = { pid, keys };
+    return keys;
+  }
+
+  // the board is in front of the player now: from here on, it has been seen
+  markSeen(g) {
+    if (!g || g.markedSeen) return;
+    g.markedSeen = true;
+    const key = g.N + ":" + g.start.join(",");
+    const keys = this.seenSet();
+    if (keys.has(key)) return;
+    keys.add(key);
+    try {
+      const all = JSON.parse(localStorage.getItem("fifteen.seen") || "{}");
+      const list = Array.isArray(all[this.seen.pid]) ? all[this.seen.pid] : [];
+      list.push(key);
+      all[this.seen.pid] = list.slice(-3000);
+      localStorage.setItem("fifteen.seen", JSON.stringify(all));
+    } catch (e) {}
   }
 
   /* ---------- the options under the sizes: the look, and every mod ---------- */
@@ -291,6 +330,7 @@ export class PlayView {
     if (!g || !g.look || g.status !== "ready" || g.looked) return;
     g.looked = true;
     g.lookWaiting = false;
+    this.markSeen(g);
     this.cover.hidden = true;
     this.view.setHidden(false);
     const now = performance.now();
@@ -426,7 +466,9 @@ export class PlayView {
     this.game.climbBase = climb && this.climb ? this.climb.base : null; // the size a climb goes back to
     this.game.src = { key: 0, pointer: 0, swipe: 0 };
     this.game.practice = !!this.s.practiceOn && !this.s.speedMode;
-    this.game.modded = this.game.practice || MOD_KEYS.some((k) => this.s[k]);
+    // a board seen before is kept but never counted: a restart, a daily played again, a seed typed again
+    this.game.repeat = this.seenSet().has(N + ":" + board.join(","));
+    this.game.modded = this.game.practice || this.game.repeat || MOD_KEYS.some((k) => this.s[k]);
     this.game.on((type, data) => this.onGameEvent(type, data));
     this.solution = null;
     this.view.clearProofed();
@@ -454,12 +496,13 @@ export class PlayView {
     this.setDark(false);
     this.renderOpts();
     this.setupLook(wait);
+    if (!this.game.lookWaiting) this.markSeen(this.game); // face down, it is not seen until it is turned over
   }
 
   // a game left behind with moves on it counts as given up
   countAbandoned() {
     const g = this.game;
-    if (!g || g.counted || (!g.moves.length && !g.look)) return; // under an exclusive look the clock ran, move or no move
+    if (!g || g.counted || g.repeat || (!g.moves.length && !g.look)) return; // under an exclusive look the clock ran, move or no move
     if (g.status === "running" || g.status === "paused" || (g.status === "solved" && g.autoSolved)) {
       g.counted = true;
       this.store.bump(g.N, "abandoned");
@@ -708,7 +751,7 @@ export class PlayView {
         g.modded = true;
       } else if (g.practice && g.moves.length === 0) {
         g.practice = false;
-        g.modded = !!g.coached || MOD_KEYS.some((k) => this.s[k]);
+        g.modded = !!g.coached || !!g.repeat || MOD_KEYS.some((k) => this.s[k]);
       }
     }
     this.renderPractice();
@@ -718,6 +761,7 @@ export class PlayView {
     const g = this.game;
     const on = !!g && !!g.practice && !this.s.speedMode;
     this.practiceEl.hidden = !on;
+    this.repeatEl.hidden = !(g && g.repeat && !on);
     this.root.classList.toggle("is-practice", on);
   }
 
@@ -744,7 +788,7 @@ export class PlayView {
     } else {
       if (g.coached && g.moves.length === 0 && live) {
         g.coached = false;
-        g.modded = !!g.practice || MOD_KEYS.some((k) => this.s[k]);
+        g.modded = !!g.practice || !!g.repeat || MOD_KEYS.some((k) => this.s[k]);
       }
       this.view.setGuide(null);
       this.renderCoach();
@@ -1093,7 +1137,7 @@ export class PlayView {
       g.inspect = look < 10 * 60 * 1000 ? Math.round(look) : null;
       if (g.look && !g.look.inc) g.inspect = null; // the clock ran from the board: there was no looking before it
       if (!g.look) this.setDark(true); // with a look the numbers go dark as it ends, which may be before this
-      this.store.bump(g.N, "started");
+      if (!g.repeat) this.store.bump(g.N, "started");
       this.view.setRunning(true);
       this.startLoop();
       this.renderControls();
@@ -1205,7 +1249,7 @@ export class PlayView {
   onFailed(reason) {
     if (this.game && !this.game.counted) {
       this.game.counted = true;
-      this.store.bump(this.game.N, "failed");
+      if (!this.game.repeat) this.store.bump(this.game.N, "failed");
     }
     this.stopLoop();
     this.updateFigures();
@@ -1427,6 +1471,7 @@ export class PlayView {
       modded: g.modded || g.undos > 0,
       coached: !!g.coached,
       practice: !!g.practice,
+      repeat: !!g.repeat, // this board had been seen before: kept, never counted
       coach: this.coach ? this.coach.summary() : null,
       inspect: g.inspect ?? null,
       look: g.look ? g.look.s : null, // a forced look, in seconds, and whether it was on the clock
@@ -1435,7 +1480,7 @@ export class PlayView {
     };
     g.solveId = solve.id;
     g.counted = true;
-    this.store.bump(g.N, "solved");
+    if (!g.repeat) this.store.bump(g.N, "solved");
     this.store.addSolve(solve);
     // hand-built boards and instant finishes stay out of records
     const clean =
