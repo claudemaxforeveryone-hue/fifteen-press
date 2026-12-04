@@ -1599,8 +1599,8 @@ export class VersusView {
         r.opp.ms = span0(msg.ms);
         r.oppDoneAt = performance.now();
         if (r.look && r.mode !== "blitz") {
-          // no solve is quicker than the look that held every move. and where the clock waits for a first move,
-          // none is quicker than the moves that were watched going by
+          // a sanity floor, not a proof (a peer's time is taken on its word, as it always was): no solve is quicker
+          // than the look that held every move, nor, where the clock waits, than the moves that were watched going by
           let floor = r.look.ms;
           if (this.waits(r) && r.opp.firstSeen) floor += Math.max(0, r.oppDoneAt - r.opp.firstSeen - 1500);
           r.opp.ms = Math.max(r.opp.ms, Math.round(floor));
@@ -2545,7 +2545,7 @@ export class VersusView {
       me: { status: "solving", ms: 0, moves: 0, passed: false, best: null, bestAt: 0 },
       opp: { status: "solving", ms: 0, moves: 0, passed: false, best: null, bestAt: 0, board: board.slice() },
     };
-    // a forced look. A sabotage round starts from the solved board and has its own look at the swap
+    // a forced look. Not in a sabotage round, which starts from the solved board (see lookOf)
     if (lookOf(rules)) r.look = { ms: lookOf(rules) * 1000, inc: !!rules.lookIn };
     if (r.mode === "ladder") {
       r.stages = M.ladderSizes(rules.from, rules.top);
@@ -2780,9 +2780,10 @@ export class VersusView {
     return this.phase === "racing" && r && r.me.status === "solving" && this.game;
   }
 
-  // an inclusive look: the clock stands at the look until the first move. Not where the round runs to a deadline
+  // an inclusive look: the clock stands at the look until the first move. Not where the round runs to a deadline,
+  // and not with a head start, which is time on one shared clock or it is nothing
   waits(r) {
-    return !!(r.look && r.look.inc) && r.mode !== "opt" && r.mode !== "blitz";
+    return !!(r.look && r.look.inc) && r.mode !== "opt" && r.mode !== "blitz" && !r.rules.hs;
   }
 
   // my time on the clock at `now`, in ms

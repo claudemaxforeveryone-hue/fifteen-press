@@ -307,7 +307,7 @@ export class PlayView {
     this.lookTimer = setTimeout(() => {
       if (this.game !== g) return;
       g.lockUntil = 0;
-      if (g.status === "ready" || g.status === "running") this.setDark(true);
+      if (g.status !== "solved" && g.status !== "failed") this.setDark(true); // paused too: it is dark when it comes back
     }, ms);
   }
 
@@ -459,7 +459,7 @@ export class PlayView {
   // a game left behind with moves on it counts as given up
   countAbandoned() {
     const g = this.game;
-    if (!g || g.counted || (!g.moves.length && !g.look)) return; // under a look the clock ran, move or no move
+    if (!g || g.counted || (!g.moves.length && !g.look)) return; // under an exclusive look the clock ran, move or no move
     if (g.status === "running" || g.status === "paused" || (g.status === "solved" && g.autoSolved)) {
       g.counted = true;
       this.store.bump(g.N, "abandoned");
@@ -469,7 +469,7 @@ export class PlayView {
   restart() {
     if (!this.game) return;
     const { N, start, seed, mode, label } = this.game;
-    this.newGame({ N, board: start, seed, mode, label });
+    this.newGame({ N, board: start, seed, mode, label, climb: !!this.climb && this.game.climbBase != null }); // a climb goes on
   }
 
   fetchOptimal() {
