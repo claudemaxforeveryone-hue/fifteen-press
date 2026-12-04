@@ -1,8 +1,7 @@
-// The forced look: the board is shown, there is a set time to read it with every move held, and then the solve
-// is on. The look is always on the clock. Inclusive, the clock then stands at the look until the first move, so
-// the time is the look plus the solve from that move on. Exclusive, the clock runs from the moment the board
-// shows and never stops, first move or not. The numbers stay on the board unless they are hidden as well; tiles
-// do not light up as they come home.
+// The forced look, a memorization: the board is shown, there is a set time to read it with every move held, and
+// then the numbers go dark and the solve is on, blind. The look is always on the clock. Inclusive, the clock then
+// stands at the look until the first move, so the time is the look plus the solve from that move on. Exclusive,
+// the clock runs from the moment the board shows and never stops. Tiles do not light up as they come home.
 
 /** The looks offered with one press, in seconds. 0 is off. Anything else up to MAX_LOOK can be typed. */
 export const LOOKS = [0, 0.1, 0.5, 1, 3];

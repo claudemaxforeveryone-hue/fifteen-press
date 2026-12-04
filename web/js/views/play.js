@@ -266,7 +266,7 @@ export class PlayView {
       this.optsEl.append(
         row(
           "look",
-          "The board is shown and every move is held for this long. The look is on the clock.",
+          "The board is shown and every move is held for this long, then the numbers go dark. The look is on the clock.",
           seg(LOOKS.map((x) => ({ value: x, label: x ? `${x} s` : "off" })), look, set, "Look time"),
           typed,
         ),
@@ -307,7 +307,8 @@ export class PlayView {
 
   // the numbers of a hidden-numbers solve: dark from the clock starting (or a look ending) until it is over
   setDark(on) {
-    this.view.setMods({ "mod-dark": !!on && !!this.s.modBlind });
+    const g = this.game;
+    this.view.setMods({ "mod-dark": !!on && (!!this.s.modBlind || !!(g && g.look)) }); // a look always ends in the dark
   }
 
   // a new board under a look. `wait` holds it face down until Space or a click: for a board nobody asked for just now
@@ -317,6 +318,7 @@ export class PlayView {
     const s = cleanLook(this.s.lookTime);
     if (!s) return;
     g.look = { s, inc: this.s.lookClock !== "ex" };
+    g.modded = true; // a blind solve: kept with its look, never mixed into the times of ordinary solves
     g.lockUntil = Infinity;
     if (!wait) return this.startLook();
     g.lookWaiting = true;
@@ -751,7 +753,7 @@ export class PlayView {
         g.modded = true;
       } else if (g.practice && g.moves.length === 0) {
         g.practice = false;
-        g.modded = !!g.coached || !!g.repeat || MOD_KEYS.some((k) => this.s[k]);
+        g.modded = !!g.coached || !!g.repeat || !!g.look || MOD_KEYS.some((k) => this.s[k]);
       }
     }
     this.renderPractice();
@@ -788,7 +790,7 @@ export class PlayView {
     } else {
       if (g.coached && g.moves.length === 0 && live) {
         g.coached = false;
-        g.modded = !!g.practice || !!g.repeat || MOD_KEYS.some((k) => this.s[k]);
+        g.modded = !!g.practice || !!g.repeat || !!g.look || MOD_KEYS.some((k) => this.s[k]);
       }
       this.view.setGuide(null);
       this.renderCoach();

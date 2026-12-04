@@ -80,8 +80,9 @@ run it. In that case use "Run from source" below.
   for the look: 0.1 s, 0.5 s, 1 s, 3 s, or any time you type up to a minute. The
   look is on the clock. Inclusive, the clock then stands at the look until your
   first move, so the time is the look plus the solve. Exclusive, the clock runs
-  from the moment the board shows and never stops. No tile lights up for being
-  home. With hidden numbers on as well, the numbers go dark as the look ends. In
+  from the moment the board shows and never stops. When the look ends the
+  numbers go dark and the rest is solved blind; no tile lights up for being home.
+  On Play these solves are kept with their look, apart from ordinary ones. In
   a room each clock waits for its own first move, the quicker clock takes the
   round, and a clock that has not started starts when the other side finishes. A
   friend on 5.12 gets a plain countdown instead.

@@ -27,7 +27,7 @@ const INVITE_BASE = "https://claudemaxforeveryone-hue.github.io/fifteen-press/";
 const ID_PREFIX = "fifteen-press-1v1-";
 const CODE_LEN = 5;
 const HOLD_KEY = "fifteen.versus.hold"; // a loss being sat through, so that closing or reloading is no way out of it
-const PROTOCOL = 7; // 1 = 5.7.0: no room options, no ratings. 2 = 5.8.0: countdown of 3 or 5 s only. 3 = 5.8.1: 3x3 to 5x5 races only. 4 = 5.9.0: race, grief and optimal. 5 = 5.10 and 5.11: no blitz, no sabotage
+const PROTOCOL = 8; // 1 = 5.7.0: no room options, no ratings. 2 = 5.8.0: countdown of 3 or 5 s only. 3 = 5.8.1: 3x3 to 5x5 races only. 4 = 5.9.0: race, grief and optimal. 5 = 5.10 and 5.11: no blitz, no sabotage. 6 = 5.12: no look. 7 = 5.13.0 and 5.13.1: a look that left the numbers showing
 const CHATTER = new Set(["hb", "p", "ack", "ping", "pong"]); // fine to lose one of these
 const RESEND = 600; // an unconfirmed message goes out again after this long
 const BEAT = 2000; // each side says "still here" this often
@@ -199,7 +199,7 @@ export class VersusView {
   // the options in force: a friend still on 5.7.0 only knows single rounds with a 3 second countdown
   get rules() {
     if (this.role !== "host" || this.bot || this.oppV >= PROTOCOL) return this.room;
-    // 5.12 knows everything but the forced look
+    // 5.12 knows everything but the forced look, and 5.13.1 has one that leaves the numbers showing: none for either
     if (this.oppV >= 6) return D.v6Room(this.room);
     // 5.10 and 5.11 know everything but blitz and sabotage
     if (this.oppV >= 5) return D.v5Room(this.room);
@@ -1996,7 +1996,7 @@ export class VersusView {
       if (!this.bot && this.oppV < PROTOCOL && !(r && r.winner)) {
         if (this.oppV < 2) text += " Their version is older: no room options or ratings until they update.";
         else if (this.oppV < 4) text += " Their version is older: no grief, optimal, big boards or extras until they update.";
-        else if (this.role === "host" && lookOf(this.room) && !lookOf(this.rules)) text += " Their version is older and has no look time: a plain countdown until they update.";
+        else if (this.role === "host" && lookOf(this.room) && !lookOf(this.rules)) text += " Their version is older: no look time until they update.";
         else if (this.role === "host" && this.rules.mode !== this.room.mode) text += ` Their version is older and has no ${M.MODE_NAMES[this.room.mode].toLowerCase()} rounds: a plain race until they update.`;
       }
       // an optimal room with a friend from before the lock decided a tie
@@ -2243,7 +2243,7 @@ export class VersusView {
       opt(rules.peek && !lookOf(rules) ? "inspection" : "countdown", seg(leads.map((n) => ({ value: n, label: `${n} s` })), rules.lead, pick("lead"), "Countdown")),
     );
     // the forced look: the board is turned over, every move is held for this long, then it is on
-    if (rules.mode !== "sab" && (this.bot || !this.oppName || this.oppV >= 7)) {
+    if (rules.mode !== "sab" && (this.bot || !this.oppName || this.oppV >= 8)) {
       const typed = h("input", {
         class: "vs-num",
         type: "number",
@@ -2268,7 +2268,7 @@ export class VersusView {
         h(
           "div",
           { class: "vs-opt" },
-          h("span", { class: "label", title: "The board is shown at go and every move is held for this long. The look is on the clock. Tiles do not light up as they come home." }, "look"),
+          h("span", { class: "label", title: "The board is shown at go and every move is held for this long, then the numbers go dark. The look is on the clock." }, "look"),
           h("div", { class: "vs-optrow" }, seg(LOOKS.map((s) => ({ value: s, label: s ? `${s} s` : "off" })), rules.look, pick("look"), "Look time"), typed),
         ),
       );
@@ -2655,7 +2655,8 @@ export class VersusView {
     if (r.look || !rules.peek) this.view.enter();
     if (r.look) r.lookUntil = this.goAt + r.look.ms; // on the clock, and no move until it is over
     const fog = r.mode === "fog";
-    const blind = !!rules.blind && r.mode !== "opt" && !fog && !r.sab; // in a sabotage round the numbers go dark when the race starts
+    // in a sabotage round the numbers go dark when the race starts. a look always ends in the dark
+    const blind = ((!!rules.blind && r.mode !== "opt") || !!r.look) && !fog && !r.sab;
     const dim = () => {
       this.view.setMods({ "mod-blind": blind, "mod-fog": fog });
       this.oppView.setMods({ "mod-blind": blind, "mod-fog": fog });
@@ -3416,6 +3417,7 @@ export class VersusView {
     this.view.clearProofed();
     this.view.set(board, N, { instant: true });
     this.view.enter();
+    if (r.look && !r.rules.blind) this.view.setMods({ "mod-blind": false }); // the look was for the first board only
     this.sfx("better", r.stage);
     if (this.prefs.fx) {
       ring(this.boardWrap);
@@ -3440,6 +3442,7 @@ export class VersusView {
     this.view.clearProofed();
     this.view.set(board, r.N, { instant: true });
     this.view.enter();
+    if (r.look && !r.rules.blind) this.view.setMods({ "mod-blind": false }); // the look was for the first board only
     this.sfx("better", Math.min(r.stage, 8));
     if (this.prefs.fx) {
       ring(this.boardWrap);
