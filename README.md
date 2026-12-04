@@ -67,6 +67,14 @@ run it. In that case use "Run from source" below.
   A friend on an older version can join: the room falls back to what their version
   knows (no look time before 5.13, no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
   race on 3x3 to 5x5 on 5.8) until they update.
+- **True blind**: a 3x3 on the Blind page. Memorise for a time you pick or type
+  (0.01 s up to 10 minutes), then the numbers go dark for good and only the shapes
+  move. No home lights, no peeks, no undo, no same scramble again, and it never
+  stops by itself: you press Enter when you think it is solved, and a wrong call
+  is a DNF. Its records are kept apart.
+- **A scramble counts once**: a restart, a retry after a run is over, a daily
+  played again or a seed typed again is kept, tagged as a repeat, and never
+  counted toward averages, records, ratings or the leaderboard.
 - **Options on Play**: one press at the end of the size row opens every option
   on the main screen: look time, hidden numbers, fog, vanish on home, mirror,
   upside down, move budget, time attack, sudden death, marathon, a climb (three
@@ -74,11 +82,12 @@ run it. In that case use "Run from source" below.
   switch, and any number can be on.
 - **Look time**: a forced look, in the options on Play and as a room option in
   every kind of 1v1 round but sabotage. The board is shown and every move is held
-  for the look: 0.1 s, 0.5 s, 1 s, 3 s, or any time you type up to a minute. The
+  for the look: 0.01 s, 0.05 s, 0.1 s, 0.5 s, 1 s, 3 s, or any time you type up to a minute. The
   look is on the clock. Inclusive, the clock then stands at the look until your
   first move, so the time is the look plus the solve. Exclusive, the clock runs
-  from the moment the board shows and never stops. No tile lights up for being
-  home. With hidden numbers on as well, the numbers go dark as the look ends. In
+  from the moment the board shows and never stops. When the look ends the
+  numbers go dark and the rest is solved blind; no tile lights up for being home.
+  On Play these solves are kept with their look, apart from ordinary ones. In
   a room each clock waits for its own first move, the quicker clock takes the
   round, and a clock that has not started starts when the other side finishes. A
   friend on 5.12 gets a plain countdown instead.

@@ -354,7 +354,7 @@ export class SolvesView {
           "td",
           { class: "tags-cell" },
           best[s.N] === s ? h("span", { class: "tag tag--spot" }, "Best") : null,
-          s.coached ? h("span", { class: "tag" }, "Coached") : s.practice ? h("span", { class: "tag" }, "Practice") : s.assisted ? h("span", { class: "tag" }, "Hint") : s.modded ? h("span", { class: "tag" }, "Mod") : null,
+          s.coached ? h("span", { class: "tag" }, "Coached") : s.practice ? h("span", { class: "tag" }, "Practice") : s.repeat ? h("span", { class: "tag", title: "Seen before: not counted" }, "Repeat") : s.assisted ? h("span", { class: "tag" }, "Hint") : s.modded ? h("span", { class: "tag" }, "Mod") : null,
         ),
       ),
     );

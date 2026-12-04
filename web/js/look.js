@@ -1,24 +1,23 @@
-// The forced look: the board is shown, there is a set time to read it with every move held, and then the solve
-// is on. The look is always on the clock. Inclusive, the clock then stands at the look until the first move, so
-// the time is the look plus the solve from that move on. Exclusive, the clock runs from the moment the board
-// shows and never stops, first move or not. The numbers stay on the board unless they are hidden as well; tiles
-// do not light up as they come home.
+// The forced look, a memorization: the board is shown, there is a set time to read it with every move held, and
+// then the numbers go dark and the solve is on, blind. The look is always on the clock. Inclusive, the clock then
+// stands at the look until the first move, so the time is the look plus the solve from that move on. Exclusive,
+// the clock runs from the moment the board shows and never stops. Tiles do not light up as they come home.
 
 /** The looks offered with one press, in seconds. 0 is off. Anything else up to MAX_LOOK can be typed. */
-export const LOOKS = [0, 0.1, 0.5, 1, 3];
+export const LOOKS = [0, 0.01, 0.05, 0.1, 0.5, 1, 3];
 export const MAX_LOOK = 60;
 
-/** A look in seconds as it is kept: 0 for off, else a tenth of a second up to a minute, to one decimal. */
+/** A look in seconds as it is kept: 0 for off, else a hundredth of a second up to a minute, to two decimals. */
 export function cleanLook(x) {
-  const n = Math.round(Number(x) * 10) / 10;
-  if (!Number.isFinite(n) || n < 0.1) return 0;
+  const n = Math.round(Number(x) * 100) / 100;
+  if (!Number.isFinite(n) || n < 0.01) return 0;
   return Math.min(MAX_LOOK, n);
 }
 
 /** A look typed into a box: never off (there is a button for that), so anything too small is the shortest look. */
 export function typedLook(text) {
   const n = Number(text);
-  return cleanLook(Number.isFinite(n) ? Math.max(0.1, n) : 0.1);
+  return cleanLook(Number.isFinite(n) ? Math.max(0.01, n) : 0.01);
 }
 
 /** The look a room is played under, in seconds. A sabotage round has none: it has its own look at the swap. */

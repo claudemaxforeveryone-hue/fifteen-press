@@ -689,15 +689,18 @@ test("a look is off, or a tenth of a second up to a minute", () => {
   assert.equal(L.cleanLook(0), 0);
   assert.equal(L.cleanLook(0.1), 0.1);
   assert.equal(L.cleanLook("0.5"), 0.5);
-  assert.equal(L.cleanLook(2.449), 2.4, "kept to one decimal");
-  assert.equal(L.cleanLook(0.04), 0, "too short to be a look at all");
+  assert.equal(L.cleanLook(2.449), 2.45, "kept to two decimals");
+  assert.equal(L.cleanLook(0.05), 0.05);
+  assert.equal(L.cleanLook(0.01), 0.01);
+  assert.equal(L.cleanLook(0.004), 0, "too short to be a look at all");
   assert.equal(L.cleanLook(900), L.MAX_LOOK);
   for (const bad of [null, undefined, "", "soon", NaN, -3, Infinity, {}]) assert.equal(L.cleanLook(bad), 0, String(bad));
   // typed into a box it is never off: there is a button for that
-  assert.equal(L.typedLook("0"), 0.1);
-  assert.equal(L.typedLook("-4"), 0.1);
-  assert.equal(L.typedLook("abc"), 0.1);
-  assert.equal(L.typedLook("7.25"), 7.3);
+  assert.equal(L.typedLook("0"), 0.01);
+  assert.equal(L.typedLook("-4"), 0.01);
+  assert.equal(L.typedLook("abc"), 0.01);
+  assert.equal(L.typedLook("7.25"), 7.25);
+  assert.equal(L.typedLook("0.033"), 0.03);
   assert.equal(L.typedLook("1e9"), L.MAX_LOOK);
   assert.ok(L.LOOKS.every((s) => L.cleanLook(s) === s), "every look on offer is a clean one");
   assert.equal(L.lookWords(0, true), "");

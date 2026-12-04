@@ -28,7 +28,17 @@ export const BLIND_DEFAULTS = {
   hideClock: false, // no clock or move count while solving
   mode: "free", // 'free': any size and scramble. 'ladder': the 4×4 progression. 'chain': the chain method trainer
   level: 0, // the level picked in the progression. 0: the first one not passed yet
+  trueMemo: 10, // true blind: seconds to memorise, any time from 0.01 s to 10 min. 0: until you hide it
 };
+
+/** True blind: 3×3, a memo time of your own, then the numbers go dark for good and only the shapes move. */
+const TRUE_N = 3;
+const TRUE_MAX_MEMO = 600;
+export function cleanTrueMemo(x) {
+  const n = Math.round(Number(x) * 100) / 100;
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(TRUE_MAX_MEMO, Math.max(0.01, n));
+}
 
 /* ---------- the progression ---------- */
 
@@ -95,6 +105,8 @@ export function levelState(reps) {
   };
 }
 
+// true blind goes far shorter
+const TRUE_MEMO = [0.01, 0.05, 0.1, 0.5, 1, 3, 10, 30].map((v) => ({ value: v, label: v + " s" })).concat({ value: 0, label: "Until first move" });
 const MEMO = [
   { value: 0, label: "Until first move" },
   { value: 3, label: "3 s" },
@@ -239,12 +251,17 @@ export class BlindView {
   }
 
   key() {
-    return this.lv ? levelKey(this.lv.id) : "blind:" + this.N;
+    if (this.lv) return levelKey(this.lv.id);
+    return this.o.mode === "true" ? "trueblind:" + TRUE_N : "blind:" + this.N;
+  }
+
+  get isTrue() {
+    return this.o.mode === "true";
   }
 
   /** Board size on the page right now: the progression is always 4×4. */
   get n() {
-    return this.o.mode === "ladder" ? LADDER_N : this.N;
+    return this.o.mode === "ladder" ? LADDER_N : this.o.mode === "true" ? TRUE_N : this.N;
   }
 
   /* ---------- progression ---------- */
@@ -294,6 +311,7 @@ export class BlindView {
         { value: "free", label: "Free", title: "Any size and scramble length, with the settings below" },
         { value: "ladder", label: "Progression", title: "4×4 levels: a bigger part of the board each time, then the lights fade out, then the board is covered" },
         { value: "chain", label: "Chain method", title: "How a full blindfold solve is really done: memorise a chain of numbers, then one run of moves per number" },
+        { value: "true", label: "True blind", title: "3×3. Your memo time, then the numbers go dark for good and only the shapes move. No home lights, no peeks, no undo, no same scramble again, and you call it yourself: a wrong call is a DNF" },
       ],
       o.mode,
       (v) => this.setOpt("mode", v),
@@ -323,6 +341,7 @@ export class BlindView {
     this.boardWrap = h("div", { class: "board-wrap" });
     this.ladderEl = h("section", { class: "blind-ladder" });
     const ladder = o.mode === "ladder";
+    const fixed = ladder || o.mode === "true"; // a set size and a full scramble
     this.view = new BoardView(this.boardWrap, {
       interactive: true,
       onCell: (cell) => {
@@ -342,7 +361,7 @@ export class BlindView {
         "div",
         { class: "filters" },
         this.modeSeg(o),
-        ladder
+        fixed
           ? null
           : seg(
               [3, 4, 5].map((n) => ({ value: n, label: n + "×" + n })),
@@ -353,7 +372,7 @@ export class BlindView {
               },
               "Board size",
             ),
-        ladder ? null : seg(SCRAMBLE, o.scramble, (v) => this.setOpt("scramble", v), "Scramble length"),
+        fixed ? null : seg(SCRAMBLE, o.scramble, (v) => this.setOpt("scramble", v), "Scramble length"),
       ),
       h(
         "div",
@@ -389,6 +408,39 @@ export class BlindView {
       cb.addEventListener("change", () => this.setOpt(key, cb.checked));
       return h("label", { class: "switch-row", style: { justifyContent: "start", gap: "10px", cursor: "pointer" } }, cb, label);
     };
+    if (o.mode === "true") {
+      const memo = cleanTrueMemo(o.trueMemo);
+      const typed = h("input", {
+        class: "look-num",
+        type: "number",
+        min: "0.01",
+        max: String(TRUE_MAX_MEMO),
+        step: "0.01",
+        inputMode: "decimal",
+        placeholder: "other",
+        value: TRUE_MEMO.some((m) => m.value === memo) ? "" : String(memo),
+        title: `any memo from 0.01 s to ${TRUE_MAX_MEMO / 60} min`,
+        "aria-label": "Memo time in seconds",
+        onchange: (e) => {
+          if (e.target.dataset.done) return;
+          e.target.dataset.done = "1";
+          const text = e.target.value.trim();
+          if (text === "") return this.render();
+          this.setOpt("trueMemo", cleanTrueMemo(text) || 0.01);
+        },
+      });
+      return h(
+        "section",
+        { class: "settings-group" },
+        h("header", null, h("h2", { class: "sub-title" }, "True blind")),
+        h(
+          "div",
+          { class: "controls-col" },
+          row("Time to memorise", h("div", { class: "play-optset" }, seg(TRUE_MEMO, memo, (v) => this.setOpt("trueMemo", v), "Time to memorise"), typed)),
+          toggle("Hide the clock and move count while solving", "hideClock"),
+        ),
+      );
+    }
     return h(
       "section",
       { class: "settings-group" },
@@ -426,10 +478,15 @@ export class BlindView {
     const N = this.n;
     const lv = (this.lv = this.o.mode === "ladder" ? this.curLevel() : null);
     // the attempt keeps the settings it started with. A level brings its own lights and ending
-    const o = (this.opts = lv ? { ...this.o, scramble: 0, finish: lv.finish, showHome: lv.lights !== "off" } : this.o);
+    const o = (this.opts = lv
+      ? { ...this.o, scramble: 0, finish: lv.finish, showHome: lv.lights !== "off" }
+      : this.isTrue
+        ? { ...this.o, scramble: 0, finish: "call", showHome: false, peeks: 0, memo: cleanTrueMemo(this.o.trueMemo) }
+        : this.o);
     this.lights = lv ? lv.lights : o.showHome ? "on" : "off";
     this.flashing.clear();
     this.justPassed = null;
+    if (this.isTrue) same = false; // true blind: a scramble is seen once
     let board = same && this.startBoard && this.startBoard.length === N * N ? this.startBoard.slice() : blindScramble(N, o.scramble);
     while (this.met(board)) board = blindScramble(N, o.scramble);
     this.startBoard = board.slice();
@@ -478,7 +535,7 @@ export class BlindView {
     this.view.setMods({ "mod-blind": hideNums });
     this.view.setRunning(hideNums);
     this.view.setHidden(blind && this.lights === "dark" && !this.peeking);
-    const plain = this.phase === "ready" || (blind && this.lights !== "on" && !this.peeking);
+    const plain = this.phase === "ready" || this.isTrue || (blind && this.lights !== "on" && !this.peeking); // true blind never lights a tile
     // a level with the lights on always uses the home-lights colouring, whatever Play uses
     this.view.setColoring(plain ? "plain" : this.lv ? "correct" : this.s.coloring);
     // while you memorise a level, the tiles you do not need are dimmed
@@ -522,7 +579,7 @@ export class BlindView {
           : lv
             ? `It stops by itself when ${lv.stop}.`
             : "It stops by itself when the board is solved.") +
-        " Z takes back your last move.";
+        (this.isTrue ? "" : " Z takes back your last move.");
     } else if (r && r.ok) {
       const next = this.justPassed ? LEVELS[this.justPassed.id] : null;
       title = this.justPassed ? `Level ${this.justPassed.id} passed` : lv && lv.tiles.length < 15 ? "Done" : "Solved";
@@ -554,7 +611,7 @@ export class BlindView {
       );
     else if (p === "hidden" || p === "solve") {
       if (p === "solve" && o.finish === "call") this.controls.append(btn("Done", "Enter", () => this.call(), "btn--primary"));
-      this.controls.append(btn("Undo", "Z", () => this.undo()));
+      if (!this.isTrue) this.controls.append(btn("Undo", "Z", () => this.undo()));
       if (o.peeks !== 0) {
         const left = o.peeks < 0 ? null : o.peeks - this.peeks;
         const b = btn(left == null ? "Peek" : `Peek (${left} left)`, "C", () => this.peek());
@@ -565,7 +622,7 @@ export class BlindView {
     } else {
       this.controls.append(
         btn(this.justPassed && LEVELS[this.justPassed.id] ? "Next level" : "Next scramble", "Space", () => this.space(), "btn--primary"),
-        btn("Same again", "R", () => this.again()),
+        this.isTrue ? null : btn("Same again", "R", () => this.again()),
       );
     }
   }
@@ -626,6 +683,7 @@ export class BlindView {
   undo() {
     const g = this.game;
     if (this.phase !== "hidden" && this.phase !== "solve") return;
+    if (this.isTrue) return void audio.bump(); // no taking back in true blind
     if (!g || !g.undo()) {
       audio.bump();
       toast("Nothing to undo yet");
@@ -762,13 +820,15 @@ export class BlindView {
     this.setPhase("hidden");
   }
 
-  /** A different scramble while still memorising. Nothing is logged. */
+  /** A different scramble while still memorising. Nothing is logged, except in true blind, where it is a DNF. */
   skip() {
-    if (this.phase === "memo") this.deal({ reveal: true });
+    if (this.phase !== "memo") return;
+    if (this.isTrue) return this.end(false); // a scramble that was looked at and passed over counts as not solved
+    this.deal({ reveal: true });
   }
 
   again() {
-    if (this.phase === "done") this.deal({ same: true, reveal: true });
+    if (this.phase === "done" && !this.isTrue) this.deal({ same: true, reveal: true });
   }
 
   onKey(e) {
@@ -873,13 +933,15 @@ export class BlindView {
     const card = h(
       "section",
       { class: "train-card" },
-      h("h2", { class: "sub-title sub-title--small" }, lv ? `Level ${lv.id} of ${LEVELS.length}` + (st.passed ? ": passed" : "") : "Blind records"),
+      h("h2", { class: "sub-title sub-title--small" }, lv ? `Level ${lv.id} of ${LEVELS.length}` + (st.passed ? ": passed" : "") : this.isTrue ? "True blind records" : "Blind records"),
       h(
         "p",
         { class: "hint-text" },
         lv
           ? `${lv.name}. ${LIGHTS[lv.lights]}: ${LIGHT_NOTE[lv.lights]}` + (lv.finish === "call" ? " It does not stop by itself: press Enter when you think it is solved." : "")
-          : `${this.N}×${this.N}, ${scrName(o.scramble)}, home lights ${o.showHome ? "on" : "off"}`,
+          : this.isTrue
+            ? `3×3, full scrambles, ${o.memo ? o.memo + " s" : "open"} memo, you call it`
+            : `${this.N}×${this.N}, ${scrName(o.scramble)}, home lights ${o.showHome ? "on" : "off"}`,
       ),
       lv
         ? h(
