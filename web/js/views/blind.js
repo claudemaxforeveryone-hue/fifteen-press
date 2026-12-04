@@ -28,16 +28,16 @@ export const BLIND_DEFAULTS = {
   hideClock: false, // no clock or move count while solving
   mode: "free", // 'free': any size and scramble. 'ladder': the 4×4 progression. 'chain': the chain method trainer
   level: 0, // the level picked in the progression. 0: the first one not passed yet
-  trueMemo: 10, // true blind: seconds to memorise, any time from 0.1 s to 10 min. 0: until you hide it
+  trueMemo: 10, // true blind: seconds to memorise, any time from 0.01 s to 10 min. 0: until you hide it
 };
 
 /** True blind: 3×3, a memo time of your own, then the numbers go dark for good and only the shapes move. */
 const TRUE_N = 3;
 const TRUE_MAX_MEMO = 600;
 export function cleanTrueMemo(x) {
-  const n = Math.round(Number(x) * 10) / 10;
+  const n = Math.round(Number(x) * 100) / 100;
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.min(TRUE_MAX_MEMO, Math.max(0.1, n));
+  return Math.min(TRUE_MAX_MEMO, Math.max(0.01, n));
 }
 
 /* ---------- the progression ---------- */
@@ -105,6 +105,8 @@ export function levelState(reps) {
   };
 }
 
+// true blind goes far shorter
+const TRUE_MEMO = [0.01, 0.05, 0.1, 0.5, 1, 3, 10, 30].map((v) => ({ value: v, label: v + " s" })).concat({ value: 0, label: "Until first move" });
 const MEMO = [
   { value: 0, label: "Until first move" },
   { value: 3, label: "3 s" },
@@ -411,20 +413,20 @@ export class BlindView {
       const typed = h("input", {
         class: "look-num",
         type: "number",
-        min: "0.1",
+        min: "0.01",
         max: String(TRUE_MAX_MEMO),
-        step: "0.1",
+        step: "0.01",
         inputMode: "decimal",
         placeholder: "other",
-        value: MEMO.some((m) => m.value === memo) ? "" : String(memo),
-        title: `any memo from 0.1 s to ${TRUE_MAX_MEMO / 60} min`,
+        value: TRUE_MEMO.some((m) => m.value === memo) ? "" : String(memo),
+        title: `any memo from 0.01 s to ${TRUE_MAX_MEMO / 60} min`,
         "aria-label": "Memo time in seconds",
         onchange: (e) => {
           if (e.target.dataset.done) return;
           e.target.dataset.done = "1";
           const text = e.target.value.trim();
           if (text === "") return this.render();
-          this.setOpt("trueMemo", cleanTrueMemo(text) || 0.1);
+          this.setOpt("trueMemo", cleanTrueMemo(text) || 0.01);
         },
       });
       return h(
@@ -434,7 +436,7 @@ export class BlindView {
         h(
           "div",
           { class: "controls-col" },
-          row("Time to memorise", h("div", { class: "play-optset" }, seg(MEMO, memo, (v) => this.setOpt("trueMemo", v), "Time to memorise"), typed)),
+          row("Time to memorise", h("div", { class: "play-optset" }, seg(TRUE_MEMO, memo, (v) => this.setOpt("trueMemo", v), "Time to memorise"), typed)),
           toggle("Hide the clock and move count while solving", "hideClock"),
         ),
       );

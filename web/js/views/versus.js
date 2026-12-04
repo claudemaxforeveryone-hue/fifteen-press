@@ -2247,13 +2247,13 @@ export class VersusView {
       const typed = h("input", {
         class: "vs-num",
         type: "number",
-        min: "0.1",
+        min: "0.01",
         max: String(MAX_LOOK),
-        step: "0.1",
+        step: "0.01",
         inputMode: "decimal",
         placeholder: "other",
         value: rules.look && !LOOKS.includes(rules.look) ? String(rules.look) : "",
-        title: `any look from 0.1 s to ${MAX_LOOK} s`,
+        title: `any look from 0.01 s to ${MAX_LOOK} s`,
         "aria-label": "Look time in seconds",
         onchange: (e) => {
           // once: taking the box off the page can fire this a second time
