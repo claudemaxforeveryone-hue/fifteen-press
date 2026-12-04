@@ -67,13 +67,21 @@ run it. In that case use "Run from source" below.
   A friend on an older version can join: the room falls back to what their version
   knows (no look time before 5.13, no blitz or sabotage before 5.12, race, grief and optimal on 5.9, a plain
   race on 3x3 to 5x5 on 5.8) until they update.
-- **Look time**: a forced look, on Play (More, Look time) and as a room option in
+- **Options on Play**: one press at the end of the size row opens every option
+  on the main screen: look time, hidden numbers, fog, vanish on home, mirror,
+  upside down, move budget, time attack, sudden death, marathon, a climb (three
+  boards, each a size bigger), big boards, and the training aids. Each is a
+  switch, and any number can be on.
+- **Look time**: a forced look, in the options on Play and as a room option in
   every kind of 1v1 round but sabotage. The board is shown and every move is held
-  for the look: 0.1 s, 0.5 s, 1 s, 3 s, or any time you type up to a minute. Then
-  the solve is on, and the clock never waits for a first move. Inclusive, the look
-  is on the clock; exclusive, the clock starts as the look ends. The numbers stay
-  on the board, but no tile lights up for being home. In a room an exclusive look
-  is the end of the countdown, and a friend on 5.12 gets a plain countdown instead.
+  for the look: 0.1 s, 0.5 s, 1 s, 3 s, or any time you type up to a minute. The
+  look is on the clock. Inclusive, the clock then stands at the look until your
+  first move, so the time is the look plus the solve. Exclusive, the clock runs
+  from the moment the board shows and never stops. No tile lights up for being
+  home. With hidden numbers on as well, the numbers go dark as the look ends. In
+  a room each clock waits for its own first move, the quicker clock takes the
+  round, and a clock that has not started starts when the other side finishes. A
+  friend on 5.12 gets a plain countdown instead.
 - **Friends**: every device has a friend code. Swap codes or friend links once, and
   after that you see who is online and challenge them with one press.
 - **Engines**: eleven engine opponents from 400 to 2500, always there and offline, for

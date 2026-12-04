@@ -57,6 +57,7 @@ export const DEFAULT_SETTINGS = {
   lookTime: 0,
   lookClock: "in", // 'in' | 'ex'
   lookLast: 0.5, // the look to come back to when it is switched on again
+  playOpts: false, // the options under the sizes on Play, open or shut
   practiceOn: false, // practice mode: solves are kept but never count toward averages, records or stats
   coachTarget: "method", // 'method' | 'engine'
   coachMethod: "rows", // the order you place tiles in: 'rows' | 'fringe' | 'cols'

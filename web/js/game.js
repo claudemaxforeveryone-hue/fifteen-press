@@ -24,7 +24,8 @@ export class Game {
     this.optimal = null; // optimal length of the start position, filled in by the engine
     this.optimalExact = false;
     this.lockUntil = 0; // no move before this moment (a forced look, see look.js)
-    this.clockFrom = null; // when set, the clock counts from here and not from the first move
+    this.lead = 0; // ms already on the clock when the first move is made (an inclusive look)
+    this.leadFrom = 0; // when that lead started counting
     this.listeners = new Set();
   }
 
@@ -37,7 +38,8 @@ export class Game {
   }
 
   elapsed() {
-    if (this.status === "ready") return 0;
+    // an inclusive look counts up to its length, then stands there until the first move
+    if (this.status === "ready") return this.lead && this.leadFrom ? Math.max(0, Math.min(this.lead, performance.now() - this.leadFrom)) : 0;
     if (this.status === "solved" || this.status === "failed")
       return this.finishedAt - this.t0 - this.pausedTotal;
     if (this.status === "paused")
@@ -74,7 +76,7 @@ export class Game {
     const t = performance.now();
     if (this.status === "ready") {
       this.status = "running";
-      this.t0 = this.clockFrom != null && this.clockFrom <= t ? this.clockFrom : t;
+      this.t0 = t - (this.leadFrom ? this.lead : 0);
       this.emit("start");
     }
     const b = this.blank();

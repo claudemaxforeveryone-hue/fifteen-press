@@ -1,7 +1,8 @@
 // The forced look: the board is shown, there is a set time to read it with every move held, and then the solve
-// is on. The clock never waits for a first move. Inclusive, the look is on the clock (it starts when the board
-// appears). Exclusive, it is not (the clock starts when the look ends). The numbers stay on the board throughout;
-// tiles do not light up as they come home, so the board gives no hints.
+// is on. The look is always on the clock. Inclusive, the clock then stands at the look until the first move, so
+// the time is the look plus the solve from that move on. Exclusive, the clock runs from the moment the board
+// shows and never stops, first move or not. The numbers stay on the board unless they are hidden as well; tiles
+// do not light up as they come home.
 
 /** The looks offered with one press, in seconds. 0 is off. Anything else up to MAX_LOOK can be typed. */
 export const LOOKS = [0, 0.1, 0.5, 1, 3];
@@ -29,16 +30,6 @@ export function lookOf(room) {
 export function lookWords(look, inclusive) {
   const s = cleanLook(look);
   return s ? `${s} s look, ${inclusive ? "inclusive" : "exclusive"}` : "";
-}
-
-/**
- * How long a 1v1 countdown runs, in seconds. An exclusive look is the end of the countdown (the board is turned
- * over for the last of it), so a look longer than the countdown stretches it.
- */
-export function leadSecs(room) {
-  const lead = Number(room && room.lead) || 3;
-  const look = lookOf(room);
-  return look && !room.lookIn ? Math.max(lead, Math.ceil(look)) : lead;
 }
 
 /** The ink a board is painted in while a look is in force: no tile lights up for being home. */

@@ -16,7 +16,7 @@ import { BOTS, botById, nearestBot, typicalMs, planRace, BotRun, planOptimal, pl
 import { Presence, loadPeer, brokerOptions } from "../versus-friends.js";
 import { notice, confetti, countTo, shards, streak, ring, flash, letters, versusCard, toneOf, cannons, ash, finaleSky, timeRoll, matchPoint, finale, lossScreen } from "../versus-fx.js";
 import * as M from "../versus-modes.js";
-import { LOOKS, MAX_LOOK, typedLook, lookOf, lookWords, leadSecs, LOOK_INK } from "../look.js";
+import { LOOKS, MAX_LOOK, typedLook, lookOf, lookWords, LOOK_INK } from "../look.js";
 import { run as engineRun, cancel as engineCancel, usingWorkers } from "../engine-client.js";
 import { motion, replay } from "../motion.js";
 
@@ -92,7 +92,7 @@ const roomWords = (room) => {
   const parts = [boardWords(room)];
   if (room.mode !== "race") parts.push(M.MODE_NAMES[room.mode].toLowerCase());
   parts.push(room.to ? `first to ${room.to}` : "single rounds");
-  if (lookOf(room)) parts.push(`${leadSecs(room)} s countdown`, lookWords(room.look, room.lookIn));
+  if (lookOf(room)) parts.push(`${room.lead} s countdown`, lookWords(room.look, room.lookIn));
   else parts.push(room.peek ? `${room.lead} s inspection` : `${room.lead} s countdown, board hidden`);
   if (room.mode === "opt") parts.push(`${span(room.limit)} to find it`);
   else {
@@ -1398,7 +1398,7 @@ export class VersusView {
     if (r.mode === "fog") run.slow(fogPace(this.bot));
     r.botRun = run;
     if (this.headFor(r.rules) === "me") run.delay(r.rules.hs * 1000, 0); // my head start is the engine's wait
-    if (r.look && r.look.inc) run.delay(r.look.ms, 0); // a look on the clock holds the engine too
+    if (r.look) run.delay(r.look.ms, 0); // the look holds the engine too
     const tick = () => {
       if (this.round !== r || !this.bot || r.opp.status !== "solving") return;
       const elapsed = performance.now() - r.goAt;
@@ -1492,7 +1492,7 @@ export class VersusView {
           if (told.mode !== "ladder") this.room.N = msg.N;
           this.room.lead = D.LEADS.includes(msg.lead) ? msg.lead : 3;
           this.room.peek = msg.peek === true;
-          this.beginCountdown(msg.seed, msg.N, msg.n | 0, leadSecs(this.room) * 1000, msg.fresh === true);
+          this.beginCountdown(msg.seed, msg.N, msg.n | 0, this.room.lead * 1000, msg.fresh === true);
         }
         break;
       case "p": {
@@ -1525,6 +1525,7 @@ export class VersusView {
           break;
         } else if (!isBoard(msg.b, N)) break;
         r.opp.moves = msg.m | 0;
+        if (r.opp.moves > 0 && !r.opp.firstSeen) r.opp.firstSeen = performance.now();
         r.opp.board = msg.b;
         this.heldPowers(r);
         if (this.oppView && this.phase !== "countdown") this.oppView.set(msg.b, N);
@@ -1595,7 +1596,15 @@ export class VersusView {
         if (!r || msg.n !== r.n || r.opp.status !== "solving" || !(span0(msg.ms) > 0)) break;
         if (r.sab && r.sab.phase === "mix") break; // nothing can be solved before the boards change hands
         r.opp.status = "done";
-        r.opp.ms = Math.max(span0(msg.ms), r.look && r.look.inc ? r.look.ms : 0); // no solve is quicker than a look that holds every move
+        r.opp.ms = span0(msg.ms);
+        r.oppDoneAt = performance.now();
+        if (r.look && r.mode !== "blitz") {
+          // no solve is quicker than the look that held every move. and where the clock waits for a first move,
+          // none is quicker than the moves that were watched going by
+          let floor = r.look.ms;
+          if (this.waits(r) && r.opp.firstSeen) floor += Math.max(0, r.oppDoneAt - r.opp.firstSeen - 1500);
+          r.opp.ms = Math.max(r.opp.ms, Math.round(floor));
+        }
         r.opp.moves = whole(msg.m) ? msg.m : 0;
         if (r.mode === "blitz") {
           // boards put away, and how far into the next. a count nobody could reach is cut down, and a clock that
@@ -2259,7 +2268,7 @@ export class VersusView {
         h(
           "div",
           { class: "vs-opt" },
-          h("span", { class: "label", title: "The board is shown and every move is held for this long. Tiles do not light up as they come home." }, "look"),
+          h("span", { class: "label", title: "The board is shown at go and every move is held for this long. The look is on the clock. Tiles do not light up as they come home." }, "look"),
           h("div", { class: "vs-optrow" }, seg(LOOKS.map((s) => ({ value: s, label: s ? `${s} s` : "off" })), rules.look, pick("look"), "Look time"), typed),
         ),
       );
@@ -2269,12 +2278,12 @@ export class VersusView {
             "clock",
             seg(
               [
-                { value: true, label: "inclusive", title: "The look is on the clock: it starts when the board appears" },
-                { value: false, label: "exclusive", title: "The look is not on the clock: it starts when the look ends" },
+                { value: true, label: "inclusive", title: "The look counts, then your clock waits for your first move" },
+                { value: false, label: "exclusive", title: "The clock runs from go, first move or not" },
               ],
               !!rules.lookIn,
               pick("lookIn"),
-              "Whether the look is on the clock",
+              "What the clock does after the look",
             ),
           ),
         );
@@ -2500,7 +2509,7 @@ export class VersusView {
     const fresh = !!this.matchOver;
     const n = fresh ? 1 : (this.rounds.length ? this.rounds[this.rounds.length - 1].n : 0) + 1;
     const rules = this.rules;
-    const lead = leadSecs(rules) * 1000;
+    const lead = rules.lead * 1000;
     const first = D.firstBoard(rules);
     const msg = { t: "start", n, seed, N: first, lead: rules.lead, peek: rules.peek, fresh };
     if (this.oppV >= 4) msg.room = rules; // a newer friend plays under the whole set of options
@@ -2537,7 +2546,7 @@ export class VersusView {
       opp: { status: "solving", ms: 0, moves: 0, passed: false, best: null, bestAt: 0, board: board.slice() },
     };
     // a forced look. A sabotage round starts from the solved board and has its own look at the swap
-    if (lookOf(rules)) r.look = { ms: lookOf(rules) * 1000, inc: !!rules.lookIn, shown: false };
+    if (lookOf(rules)) r.look = { ms: lookOf(rules) * 1000, inc: !!rules.lookIn };
     if (r.mode === "ladder") {
       r.stages = M.ladderSizes(rules.from, rules.top);
       r.stage = 0; // the board I am on
@@ -2575,7 +2584,7 @@ export class VersusView {
     if (!this.view) this.renderRoom();
     this.hideVerdict();
     this.clearRoundFx();
-    let covered = r.look ? true : !rules.peek; // with a look the board is face down until the look itself
+    const covered = r.look ? true : !rules.peek; // with a look the board is face down until go
     this.paintInk();
     this.view.clearProofed();
     this.view.fast = !!this.s.speedMode && rules.mode !== "fog"; // the quick paint skips what fog needs redrawn
@@ -2608,17 +2617,6 @@ export class VersusView {
       if (this.round !== r || this.phase !== "countdown") return;
       const left = this.goAt - performance.now();
       if (left <= 0) return this.go(r);
-      if (r.look && !r.look.inc && !r.look.shown && left <= r.look.ms) {
-        // an exclusive look is the last of the countdown: the board is turned over now, and the clock starts at zero
-        r.look.shown = true;
-        covered = false;
-        this.view.setHidden(false);
-        this.oppView.setHidden(false);
-        this.view.enter();
-        this.countEl.classList.add("is-peek");
-        this.timeEl.classList.add("is-inspect");
-        this.timeEl.textContent = String(Math.ceil(left / 1000));
-      }
       const shown = String(Math.ceil(left / 1000));
       if (this.countEl.textContent !== shown) {
         this.countEl.textContent = shown;
@@ -2628,8 +2626,7 @@ export class VersusView {
           if (this.prefs.fx) flash(covered ? this.countEl : this.timeEl, "vs-beat", 320);
         }
       }
-      // a short look has to start on time, to the frame
-      this.later(tick, Math.min(r.look && !r.look.shown && !r.look.inc ? Math.max(1, Math.min(16, left - r.look.ms)) : 50, left));
+      this.later(tick, Math.min(50, left));
     };
     tick();
   }
@@ -2655,8 +2652,8 @@ export class VersusView {
     this.fuseEl.hidden = true;
     this.view.setHidden(false);
     this.oppView.setHidden(false);
-    if (r.look ? !r.look.shown : !rules.peek) this.view.enter();
-    if (r.look && r.look.inc) r.lookUntil = this.goAt + r.look.ms; // on the clock, and no move until it is over
+    if (r.look || !rules.peek) this.view.enter();
+    if (r.look) r.lookUntil = this.goAt + r.look.ms; // on the clock, and no move until it is over
     const fog = r.mode === "fog";
     const blind = !!rules.blind && r.mode !== "opt" && !fog && !r.sab; // in a sabotage round the numbers go dark when the race starts
     const dim = () => {
@@ -2665,7 +2662,7 @@ export class VersusView {
       if (fog) this.fogIn();
       this.oppView.setRunning(blind);
     };
-    // a look on the clock is a look at the numbers: hidden numbers and fog come down as it ends
+    // a look is a look at the numbers: hidden numbers and fog come down as it ends
     if (r.lookUntil && (blind || fog)) this.later(() => this.round === r && this.phase === "racing" && !r.winner && dim(), r.look.ms);
     else dim();
     this.view.setRunning(true);
@@ -2675,7 +2672,7 @@ export class VersusView {
 
     // a head start: the one without it sits the first seconds out
     const head = this.headFor(rules);
-    const looked = r.lookUntil ? r.look.ms : 0; // everyone sits out a look on the clock; the head start comes after it
+    const looked = r.lookUntil ? r.look.ms : 0; // everyone sits out the look; the head start comes after it
     if (head === "opp") {
       r.heldUntil = this.goAt + looked + rules.hs * 1000;
       r.heldMs = rules.hs * 1000;
@@ -2725,7 +2722,7 @@ export class VersusView {
             ? clockLeft(r.deadline - now)
             : r.sab && r.sab.phase !== "race"
               ? clockLeft((r.sab.phase === "mix" ? r.sab.until : r.sab.raceAt) - now)
-              : fmtTime(now - this.goAt);
+              : fmtTime(this.clock(r, now));
       this.tickRound(r, now);
       this.raf = requestAnimationFrame(frame);
     };
@@ -2783,10 +2780,26 @@ export class VersusView {
     return this.phase === "racing" && r && r.me.status === "solving" && this.game;
   }
 
+  // an inclusive look: the clock stands at the look until the first move. Not where the round runs to a deadline
+  waits(r) {
+    return !!(r.look && r.look.inc) && r.mode !== "opt" && r.mode !== "blitz";
+  }
+
+  // my time on the clock at `now`, in ms
+  clock(r, now) {
+    const run = now - this.goAt;
+    if (!this.waits(r)) return run;
+    // nobody waits for ever: once the other side has finished, a clock that has not started starts
+    const from = Math.min(r.firstAt || Infinity, r.oppDoneAt || Infinity);
+    if (from === Infinity) return Math.min(run, r.look.ms);
+    return r.look.ms + Math.max(0, now - from);
+  }
+
   onGame(game, type, data) {
     const r = this.round;
     if (game !== this.game || !r) return;
     if (type === "move") {
+      if (!r.firstAt) r.firstAt = performance.now();
       this.view.set(game.board, game.N);
       const made = (r.before || 0) + game.moves.length;
       if (r.mode !== "opt") r.me.moves = made;
@@ -2801,7 +2814,7 @@ export class VersusView {
       if (r.mode === "blitz") return this.nextBlitz(r, game);
       if (r.stages && r.stage < r.stages.length - 1) return this.nextStage(r, game);
       r.me.status = "done";
-      r.me.ms = Math.max(1, Math.round(game.finishedAt - this.goAt));
+      r.me.ms = Math.max(1, Math.round(this.clock(r, game.finishedAt)));
       r.me.moves = (r.before || 0) + game.moves.length;
       this.view.setMods({ "mod-fog": false });
       this.boardWrap.classList.remove("is-fog", "is-shielded");
@@ -2844,7 +2857,7 @@ export class VersusView {
   checkPassed() {
     const r = this.round;
     if (!r || r.mode === "opt" || r.mode === "blitz" || r.me.status !== "solving" || r.me.passed || r.opp.status !== "done" || this.phase !== "racing") return;
-    if (performance.now() - this.goAt > r.opp.ms) {
+    if (this.clock(r, performance.now()) > r.opp.ms) {
       r.me.passed = true;
       this.send({ t: "passed", n: r.n });
       this.decide();
@@ -3391,7 +3404,7 @@ export class VersusView {
   // one board of the climb is done: the next is dealt at once, and the clock never stops
   nextStage(r, game) {
     r.before += game.moves.length;
-    r.splits.push(Math.max(1, Math.round(game.finishedAt - this.goAt)));
+    r.splits.push(Math.max(1, Math.round(this.clock(r, game.finishedAt))));
     r.stage++;
     const N = r.stages[r.stage];
     const board = E.scrambleFromSeed(M.stageSeed(r.seed, r.stage), N);
@@ -3462,7 +3475,7 @@ export class VersusView {
     const limit = r.rules.limit * 1000;
     const deal = (i) => E.scrambleFromSeed(M.stageSeed(r.seed, i), N);
     let stage = 0;
-    let base = r.look && r.look.inc ? r.look.ms : 0; // when the board in hand was started, ms from "go" (after a look on the clock)
+    let base = r.look ? r.look.ms : 0; // when the board in hand was started, ms from "go" (after the look)
     let before = 0; // moves made on the boards already put away
     let next = r.plan;
     let run = null;

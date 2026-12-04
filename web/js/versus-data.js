@@ -132,13 +132,10 @@ export function v4Room(room) {
   return Object.assign({}, room, V5_OFF, { mode: MODES_V4.includes(room.mode) ? room.mode : "race" });
 }
 
-/**
- * The same room for a friend on 5.12, who has no forced look. An exclusive look becomes the nearest thing they
- * know, an inspection; an inclusive one a countdown with the board hidden.
- */
+/** The same room for a friend on 5.12, who has no forced look: a plain countdown with the board hidden. */
 export function v6Room(room) {
   if (!lookOf(room)) return Object.assign({}, room, V6_OFF);
-  return Object.assign({}, room, V6_OFF, { peek: !room.lookIn });
+  return Object.assign({}, room, V6_OFF, { peek: false });
 }
 
 /** The same room, cut down to what a friend on 5.10 or 5.11 can play: no blitz, no sabotage. */
