@@ -87,6 +87,11 @@ run it. In that case use "Run from source" below.
   first move, so the time is the look plus the solve. Exclusive, the clock runs
   from the moment the board shows and never stops. When the look ends the
   numbers go dark and the rest is solved blind; no tile lights up for being home.
+  A look is counted in frames your screen draws: the whole board is up from the
+  first frame, with no animation, and it goes dark in one frame. 0.01 s is one
+  frame, and longer looks are the nearest whole number of frames. A timed memo on
+  the Blind page works the same way. Give up (G) ends a dark solve and turns the
+  numbers back up on the board as you left it.
   On Play these solves are kept with their look, apart from ordinary ones. In
   a room each clock waits for its own first move, the quicker clock takes the
   round, and a clock that has not started starts when the other side finishes. A

@@ -4,6 +4,7 @@
 // The progression is a 4×4 ladder of levels: solve a bigger part of the board blind each time,
 // then the same again with the home lights fading out, then with the whole board covered. Its attempts are reps under "blindlv:<level>".
 import { BoardView } from "../board-view.js";
+import { showFor } from "../look.js";
 import { Game } from "../game.js";
 import * as audio from "../audio.js";
 import { h, clear, seg, relDate, toast } from "../ui.js";
@@ -200,7 +201,7 @@ export class BlindView {
     this.N = null;
     this.phase = "ready"; // ready | memo | hidden | solve | done
     this.raf = 0;
-    this.memoTimer = 0;
+    this.memoStop = null;
     this.peekTimer = 0;
     this.visit = 0;
     this.lv = null; // the progression level of the attempt on the board, if any
@@ -244,9 +245,10 @@ export class BlindView {
   stop() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
-    clearTimeout(this.memoTimer);
+    this.memoStop?.();
     clearTimeout(this.peekTimer);
-    this.memoTimer = this.peekTimer = 0;
+    this.memoStop = null;
+    this.peekTimer = 0;
     this.peeking = false;
   }
 
@@ -632,11 +634,21 @@ export class BlindView {
     const o = this.opts;
     this.memoStart = performance.now();
     this.setPhase("memo");
-    this.view.enter();
-    if (o.memo)
-      this.memoTimer = setTimeout(() => {
-        if (this.phase === "memo") this.setPhase("hidden");
-      }, o.memo * 1000);
+    // a timed memo is counted in frames the screen draws, from a whole board, and ends with no fade
+    this.view.snap(!!o.memo);
+    if (o.memo) {
+      this.view.settle();
+      this.memoStop?.();
+      this.memoStop = showFor(
+        o.memo * 1000,
+        (t) => {
+          if (this.phase === "memo") this.memoStart = t;
+        },
+        () => {
+          if (this.phase === "memo") this.setPhase("hidden");
+        },
+      );
+    } else this.view.enter();
     this.startClock();
   }
 
@@ -660,7 +672,7 @@ export class BlindView {
   }
 
   onFirstMove() {
-    clearTimeout(this.memoTimer);
+    this.memoStop?.();
     this.memoMs = Math.max(0, Math.round(this.game.t0 - this.memoStart));
     this.clockEl.textContent = this.opts.hideClock ? "-" : "0.00";
     if (this.opts.hideClock) this.movesEl.textContent = "-";
@@ -816,7 +828,7 @@ export class BlindView {
   /** Done memorising: hide the numbers and wait for the first move. */
   hideNow() {
     if (this.phase !== "memo") return;
-    clearTimeout(this.memoTimer);
+    this.memoStop?.();
     this.setPhase("hidden");
   }
 

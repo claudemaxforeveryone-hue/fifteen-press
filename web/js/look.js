@@ -33,3 +33,48 @@ export function lookWords(look, inclusive) {
 
 /** The ink a board is painted in while a look is in force: no tile lights up for being home. */
 export const LOOK_INK = "single";
+
+/**
+ * Shows a board for `ms`, counted in frames the screen really draws. The board is up for at least one frame and for
+ * the whole number of frames nearest to `ms`: 0.01 s on a 60 Hz screen is one frame (about 17 ms), 0.05 s is three.
+ * A plain timer can fire before the board was ever drawn, or a frame late, so a look was nothing or a bit more.
+ * `shown(t)` runs as the first frame with the board goes up, `done(t)` as the first frame without it does, both
+ * before that frame is drawn. Returns a function that calls it all off. A tab out of sight draws nothing, so a
+ * timer ends it there.
+ */
+export function showFor(ms, shown, done) {
+  let start = 0;
+  let last = 0;
+  let raf = 0;
+  let backup = 0;
+  let over = false;
+  const stop = () => {
+    over = true;
+    cancelAnimationFrame(raf);
+    clearTimeout(backup);
+  };
+  const end = (t) => {
+    if (over) return;
+    if (!start) {
+      start = t;
+      shown(t);
+    }
+    stop();
+    done(t);
+  };
+  const tick = (t) => {
+    if (over) return;
+    if (!start) {
+      start = last = t;
+      shown(t);
+    } else {
+      const frame = t - last;
+      last = t;
+      if (t - start + frame / 2 >= ms) return end(t);
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  backup = setTimeout(() => end(performance.now()), ms + 1000);
+  return stop;
+}

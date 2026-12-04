@@ -22,7 +22,7 @@ import { syncSoon } from "../sync.js";
 import { soloHistory, soloRated, signed } from "../solo-rating.js";
 import { Coach, COACH_TARGETS, COACH_LEVELS, coachAvailable } from "../coach.js";
 import { planFor, stageIndex, splitsOf, averageSplits, METHODS } from "../steps.js";
-import { LOOKS, MAX_LOOK, cleanLook, typedLook, LOOK_INK } from "../look.js";
+import { LOOKS, MAX_LOOK, cleanLook, typedLook, LOOK_INK, showFor } from "../look.js";
 
 const LIVE = {
   tps: "Tiles/sec",
@@ -313,9 +313,10 @@ export class PlayView {
 
   // a new board under a look. `wait` holds it face down until Space or a click: for a board nobody asked for just now
   setupLook(wait) {
-    clearTimeout(this.lookTimer);
+    this.lookStop?.();
     const g = this.game;
     const s = cleanLook(this.s.lookTime);
+    this.view.snap(!!s);
     if (!s) return;
     g.look = { s, inc: this.s.lookClock !== "ex" };
     g.modded = true; // a blind solve: kept with its look, never mixed into the times of ordinary solves
@@ -333,24 +334,56 @@ export class PlayView {
     g.looked = true;
     g.lookWaiting = false;
     this.markSeen(g);
+    this.view.settle(); // the whole board from the first frame: an entrance would eat a short look
     this.cover.hidden = true;
     this.view.setHidden(false);
-    const now = performance.now();
     const ms = g.look.s * 1000;
-    g.dealtAt = now;
-    g.lockUntil = now + ms;
-    if (g.look.inc) {
-      // inclusive: the look goes on the clock, which then stands still until the first move
-      g.lead = ms;
-      g.leadFrom = now;
-      this.startLoop();
-    } else g.begin(now); // exclusive: the clock runs from here and does not stop
-    clearTimeout(this.lookTimer);
-    this.lookTimer = setTimeout(() => {
-      if (this.game !== g) return;
-      g.lockUntil = 0;
-      if (g.status !== "solved" && g.status !== "failed") this.setDark(true); // paused too: it is dark when it comes back
-    }, ms);
+    g.dealtAt = performance.now();
+    g.lockUntil = Infinity; // every move held until the look is over
+    this.lookStop?.();
+    this.lookStop = showFor(
+      ms,
+      (t) => {
+        if (this.game !== g) return;
+        g.dealtAt = t;
+        if (g.look.inc) {
+          // inclusive: the look goes on the clock, which then stands still until the first move
+          g.lead = ms;
+          g.leadFrom = t;
+          this.startLoop();
+        } else {
+          g.begin(t); // exclusive: the clock runs from the first frame and does not stop
+          if (this.root.hidden) g.pause(); // left before that frame was drawn: paused like any solve left running
+        }
+      },
+      () => {
+        if (this.game !== g) return;
+        g.lockUntil = 0;
+        if (g.status !== "solved" && g.status !== "failed") this.setDark(true); // paused too: it is dark when it comes back
+      },
+    );
+    this.renderControls();
+  }
+
+  /** A solve in the dark that can be given up: a look that has started, or hidden numbers with the clock going. */
+  canGiveUp() {
+    const g = this.game;
+    if (!g || this.autoplaying) return false;
+    if (g.look) return g.looked && (g.status === "ready" || g.status === "running" || g.status === "paused");
+    return !!this.s.modBlind && (g.status === "running" || g.status === "paused");
+  }
+
+  /** Ends a dark solve as not solved and turns the numbers up on the board as it was left. */
+  giveUp() {
+    const g = this.game;
+    if (!this.canGiveUp()) return;
+    this.lookStop?.();
+    g.lockUntil = 0;
+    g.gaveUp = true;
+    if (g.status === "paused") g.resume();
+    const now = performance.now();
+    if (g.status === "ready") g.begin(now - (g.leadFrom ? Math.min(g.lead, now - g.leadFrom) : 0)); // inclusive: the look so far
+    g.fail("Gave up.");
   }
 
   renderSetup() {
@@ -413,6 +446,7 @@ export class PlayView {
     clear(this.controls).append(
       h("button", { class: "btn btn--primary", type: "button", onclick: fresh }, "New scramble", h("kbd", null, "Space")),
       h("button", { class: "btn", type: "button", title: "Restart this scramble (R)", onclick: () => this.restart() }, "Restart"),
+      this.canGiveUp() ? h("button", { class: "btn", type: "button", title: "End it here and see the board as you left it (G)", onclick: () => this.giveUp() }, "Give up", h("kbd", null, "G")) : null,
       g && g.status === "paused" ? h("button", { class: "btn", type: "button", title: "Resume (P)", onclick: () => this.togglePause() }, "Resume") : null,
       s.speedMode
         ? h("button", { class: "btn btn--speed", type: "button", title: "Leave speedrun mode (F)", "aria-pressed": "true", onclick: () => setSpeedMode(this.store, false) }, "Leave speedrun")
@@ -453,7 +487,7 @@ export class PlayView {
     if (!marathon) this.marathon = null;
     if (!climb) this.climb = null;
     clearTimeout(this.autoNextTimer);
-    clearTimeout(this.lookTimer);
+    this.lookStop?.();
     this.countAbandoned();
     this.stopLoop();
     this.autoplaying = false;
@@ -642,6 +676,11 @@ export class PlayView {
     if (key === "h") {
       e.preventDefault();
       this.hint();
+      return;
+    }
+    if (key === "g" && this.canGiveUp()) {
+      e.preventDefault();
+      this.giveUp();
       return;
     }
     const free = this.coach || (this.game && this.game.practice);
@@ -1260,6 +1299,7 @@ export class PlayView {
     audio.fail();
     this.marathon = null;
     this.climb = null;
+    if (this.game && this.game.gaveUp) return this.renderControls(); // given up: the board stays in plain sight
     this.setCover("Run over", reason + " Space for a new scramble, R to retry.");
     this.cover.classList.add("cover--over");
     this.cover.hidden = false;

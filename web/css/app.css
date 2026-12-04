@@ -1035,6 +1035,10 @@ input[type="checkbox"]:checked::after {
 .mod-dark .tile .num {
   opacity: 0;
 }
+/* under a look or a timed memo the numbers come and go in one frame */
+.is-snap .tile .num {
+  transition: none;
+}
 input.look-num {
   width: 60px;
   min-height: 28px;

@@ -329,6 +329,16 @@ export class BoardView {
     }
   }
 
+  /** Ends an entrance at once, every tile in place: a look is counted from the first frame, so it has to be whole. */
+  settle() {
+    for (const el of this.tiles.values()) el.classList.remove("enter");
+  }
+
+  /** Numbers that go dark, or come up, at once with no fade: a fade would add frames to a look. */
+  snap(on) {
+    this.root.classList.toggle("is-snap", !!on);
+  }
+
   setHidden(hidden) {
     this.root.classList.toggle("is-covered", hidden);
   }
