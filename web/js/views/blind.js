@@ -4,7 +4,7 @@
 // The progression is a 4×4 ladder of levels: solve a bigger part of the board blind each time,
 // then the same again with the home lights fading out, then with the whole board covered. Its attempts are reps under "blindlv:<level>".
 import { BoardView } from "../board-view.js";
-import { showFor, FRAME_LOOKS, FRAME_TITLE, lookLabel, MASK_MS, LOOK_INKS, LOOK_TWISTS, LOOK_GAP_MS } from "../look.js";
+import { showFor, FRAME_LOOKS, FRAME_TITLE, lookLabel, MASK_MS, LOOK_INKS, LOOK_TWISTS, LOOK_GAP_MS, MASKS, maskKind, maskSetting } from "../look.js";
 import { Game } from "../game.js";
 import * as audio from "../audio.js";
 import { h, clear, seg, relDate, toast } from "../ui.js";
@@ -32,7 +32,7 @@ export const BLIND_DEFAULTS = {
   trueMemo: 10, // true blind: seconds to memorise, any time from 0.01 s to 10 min. 0: until you hide it
   trueInk: "full", // true blind: the numbers while you memorise: 'full' | 'faint' | 'ghost'
   trueTwist: "none", // true blind: the board while you memorise: 'none' | 'mirror' | 'turn'
-  trueMask: false, // true blind: made-up numbers flash as a timed memo ends
+  trueMask: false, // true blind: a mask as the memo ends: false, true (made-up numbers) or "noise" (# marks)
   trueShuffle: 0, // true blind: random moves played on the dark board after the memo, to be tracked. 0: none
   trueSpeed: "normal", // true blind: how fast those moves go: 'slow' | 'normal' | 'fast'
 };
@@ -468,15 +468,7 @@ export class BlindView {
               { class: "play-optset" },
               seg(LOOK_INKS, LOOK_INKS.some((x) => x.value === o.trueInk) ? o.trueInk : "full", (v) => this.setOpt("trueInk", v), "Ink while you memorise"),
               seg(LOOK_TWISTS, LOOK_TWISTS.some((x) => x.value === o.trueTwist) ? o.trueTwist : "none", (v) => this.setOpt("trueTwist", v), "The board while you memorise"),
-              h(
-                "div",
-                { class: "seg", role: "group", "aria-label": "Mask" },
-                h(
-                  "button",
-                  { type: "button", "aria-pressed": String(!!o.trueMask), title: `As the memo ends every tile flashes a made-up number for ${MASK_MS / 1000} s, which wipes the after-image`, onclick: () => this.setOpt("trueMask", !o.trueMask) },
-                  "mask",
-                ),
-              ),
+              seg(MASKS, maskKind(o.trueMask) || "off", (v) => this.setOpt("trueMask", maskSetting(v)), "Mask"),
             ),
           ),
           row(
@@ -864,7 +856,7 @@ export class BlindView {
       retry: this.retry ? 1 : 0,
       left,
       ...(this.isTrue && o.trueShuffle ? { sh: o.trueShuffle, sp: o.trueSpeed } : null), // the harder memos, so they can be told apart
-      ...(this.isTrue && o.trueMask ? { mk: 1 } : null),
+      ...(this.isTrue && o.trueMask ? { mk: maskKind(o.trueMask) === "noise" ? 2 : 1 } : null),
       ...(this.isTrue && o.trueInk && o.trueInk !== "full" ? { ink: o.trueInk } : null),
       ...(this.isTrue && o.trueTwist && o.trueTwist !== "none" ? { tw: o.trueTwist } : null),
     };
@@ -922,7 +914,7 @@ export class BlindView {
     if (!o.trueMask) return next();
     // the mask: made-up numbers for a moment, so the after-image is gone
     this.view.lookFx(null);
-    this.view.mask(true);
+    this.view.mask(true, maskKind(o.trueMask));
     this.memoStop = showFor(MASK_MS, () => {}, next);
   }
 

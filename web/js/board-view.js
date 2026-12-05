@@ -339,11 +339,15 @@ export class BoardView {
     this.root.classList.toggle("is-snap", !!on);
   }
 
-  /** A backward mask: every number swapped for a made-up one (none keeps its own), or back to the real ones. */
-  mask(on) {
+  /**
+   * A backward mask, or back to the real numbers. "digits" swaps every number for a made-up one (none keeps its
+   * own); "noise" puts # marks on every tile, no number at all.
+   */
+  mask(on, kind = "digits") {
     const n = this.tiles.size;
     let order = null;
-    if (on && n > 1) {
+    if (on && kind === "noise") order = Array(n).fill("#");
+    else if (on && n > 1) {
       do {
         order = Array.from({ length: n }, (_, i) => i + 1);
         for (let i = n - 1; i > 0; i--) {
