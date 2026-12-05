@@ -1039,6 +1039,32 @@ input[type="checkbox"]:checked::after {
 .is-snap .tile .num {
   transition: none;
 }
+/* a harder look: faint or ghost numbers, a board mirrored or upside down while you look */
+.look-faint .tile .num {
+  opacity: 0.3;
+}
+.look-ghost .tile .num {
+  opacity: 0.1;
+}
+.look-mirror .bed,
+.look-mirror .tile .num {
+  scale: -1 1;
+}
+.look-turn .bed,
+.look-turn .tile .num {
+  rotate: 180deg;
+}
+.look-mirror .bed,
+.look-turn .bed {
+  transition: none;
+}
+/* true blind: a move lands at once, so the shapes never smear or overlap mid-slide */
+.is-still .tile,
+.is-still .hole,
+.is-still .tile .num {
+  transition: none !important;
+  animation: none !important;
+}
 input.look-num {
   width: 60px;
   min-height: 28px;
@@ -3829,7 +3855,9 @@ td.act {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  align-content: flex-start;
   gap: 0 16px;
+  min-height: 40px; /* two lines kept at every phase, so the board never jumps as the line under the title changes */
 }
 #view-blind .train-head .label {
   display: none;

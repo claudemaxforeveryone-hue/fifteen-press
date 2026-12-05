@@ -22,7 +22,7 @@ import { syncSoon } from "../sync.js";
 import { soloHistory, soloRated, signed } from "../solo-rating.js";
 import { Coach, COACH_TARGETS, COACH_LEVELS, coachAvailable } from "../coach.js";
 import { planFor, stageIndex, splitsOf, averageSplits, METHODS } from "../steps.js";
-import { LOOKS, MAX_LOOK, cleanLook, typedLook, LOOK_INK, showFor } from "../look.js";
+import { SOLO_LOOKS, FRAME_LOOKS, FRAME_TITLE, MAX_LOOK, soloLook, lookLabel, typedLook, LOOK_INK, showFor, MASK_MS, LOOK_INKS, LOOK_TWISTS, LOOK_GAP_MS } from "../look.js";
 
 const LIVE = {
   tps: "Tiles/sec",
@@ -218,14 +218,14 @@ export class PlayView {
 
   // with a look on or the numbers hidden, no tile lights up for being home
   ink() {
-    return cleanLook(this.s.lookTime) || this.s.modBlind ? LOOK_INK : this.s.coloring;
+    return soloLook(this.s.lookTime) || this.s.modBlind ? LOOK_INK : this.s.coloring;
   }
 
   renderOpts() {
     const s = this.s;
-    const look = cleanLook(s.lookTime);
+    const look = soloLook(s.lookTime);
     const set = (v) => {
-      const next = cleanLook(v);
+      const next = soloLook(v);
       if (next) this.store.set("lookLast", next);
       this.store.set("lookTime", next);
     };
@@ -237,7 +237,7 @@ export class PlayView {
       step: "0.01",
       inputMode: "decimal",
       placeholder: "other",
-      value: look && !LOOKS.includes(look) ? String(look) : "",
+      value: look && !SOLO_LOOKS.includes(look) ? String(look) : "",
       title: `any look from 0.01 s to ${MAX_LOOK} s`,
       "aria-label": "Look time in seconds",
       onchange: (e) => {
@@ -267,7 +267,7 @@ export class PlayView {
         row(
           "look",
           "The board is shown and every move is held for this long, then the numbers go dark. The look is on the clock.",
-          seg(LOOKS.map((x) => ({ value: x, label: x ? `${x} s` : "off" })), look, set, "Look time"),
+          seg(SOLO_LOOKS.map((x) => ({ value: x, label: lookLabel(x), title: FRAME_LOOKS.includes(x) ? FRAME_TITLE : null })), look, set, "Look time"),
           typed,
         ),
         look
@@ -285,6 +285,23 @@ export class PlayView {
               ),
             )
           : null,
+        look
+          ? row(
+              "harder",
+              null,
+              seg(LOOK_INKS, LOOK_INKS.some((x) => x.value === s.lookInk) ? s.lookInk : "full", (v) => this.store.set("lookInk", v), "Ink while you look"),
+              seg(LOOK_TWISTS, LOOK_TWISTS.some((x) => x.value === s.lookTwist) ? s.lookTwist : "none", (v) => this.store.set("lookTwist", v), "The board while you look"),
+              h(
+                "div",
+                { class: "seg", role: "group", "aria-label": "Mask" },
+                h(
+                  "button",
+                  { type: "button", "aria-pressed": String(!!s.lookMask), title: `Right after the look every tile flashes a made-up number for ${MASK_MS / 1000} s, which wipes the after-image`, onclick: () => this.store.set("lookMask", !s.lookMask) },
+                  "mask",
+                ),
+              ),
+            )
+          : null,
         row("sight", null, chips("Memory and sight", ["Memory and sight"])),
         row("rules", null, chips("Rules", ["Rules"])),
         row("board", null, chips("Board", ["Twisted board", "Boards"])),
@@ -296,7 +313,7 @@ export class PlayView {
   // the way into the options, at the end of the size row: it says how many are on
   optsButton() {
     const s = this.s;
-    const on = MODS.filter((m) => !m.free && s[m.key]).length + (cleanLook(s.lookTime) ? 1 : 0);
+    const on = MODS.filter((m) => !m.free && s[m.key]).length + (soloLook(s.lookTime) ? 1 : 0);
     return (this.optsBtn = h(
       "button",
       { class: "play-optsbtn", type: "button", "aria-expanded": String(!!s.playOpts), title: "Look time, hidden numbers and every mod", onclick: () => this.store.set("playOpts", !s.playOpts) },
@@ -314,8 +331,10 @@ export class PlayView {
   // a new board under a look. `wait` holds it face down until Space or a click: for a board nobody asked for just now
   setupLook(wait) {
     this.lookStop?.();
+    this.view.mask(false);
+    this.view.lookFx(null);
     const g = this.game;
-    const s = cleanLook(this.s.lookTime);
+    const s = soloLook(this.s.lookTime);
     this.view.snap(!!s);
     if (!s) return;
     g.look = { s, inc: this.s.lookClock !== "ex" };
@@ -341,6 +360,18 @@ export class PlayView {
     g.dealtAt = performance.now();
     g.lockUntil = Infinity; // every move held until the look is over
     this.lookStop?.();
+    // the board stands dark for a moment first, so the look comes out of the dark and nothing seen before it lingers
+    this.setDark(true);
+    const gap = setTimeout(() => this.flashLook(g, ms), LOOK_GAP_MS);
+    this.lookStop = () => clearTimeout(gap);
+    this.renderControls();
+  }
+
+  /** The look itself, after the dark moment: shown for its frames, then the mask if it is on, then dark. */
+  flashLook(g, ms) {
+    if (this.game !== g || g.status !== "ready") return;
+    this.view.lookFx({ ink: this.s.lookInk, twist: this.s.lookTwist });
+    this.setDark(false);
     this.lookStop = showFor(
       ms,
       (t) => {
@@ -358,11 +389,19 @@ export class PlayView {
       },
       () => {
         if (this.game !== g) return;
-        g.lockUntil = 0;
-        if (g.status !== "solved" && g.status !== "failed") this.setDark(true); // paused too: it is dark when it comes back
+        this.view.lookFx(null);
+        const over = () => {
+          if (this.game !== g) return;
+          this.view.mask(false);
+          g.lockUntil = 0;
+          if (g.status !== "solved" && g.status !== "failed") this.setDark(true); // paused too: it is dark when it comes back
+        };
+        if (!this.s.lookMask || g.status === "failed") return over();
+        // the mask: made-up numbers for a moment, every move still held, then dark
+        this.view.mask(true);
+        this.lookStop = showFor(MASK_MS, () => {}, over);
       },
     );
-    this.renderControls();
   }
 
   /** A solve in the dark that can be given up: a look that has started, or hidden numbers with the clock going. */
@@ -378,6 +417,8 @@ export class PlayView {
     const g = this.game;
     if (!this.canGiveUp()) return;
     this.lookStop?.();
+    this.view.mask(false);
+    this.view.lookFx(null);
     g.lockUntil = 0;
     g.gaveUp = true;
     if (g.status === "paused") g.resume();
@@ -1954,7 +1995,7 @@ export class PlayView {
     if (e.type === "settings") {
       if (e.key === "coloring" || e.key === "modBlind") this.view.setColoring(this.ink());
       if (e.key === "playOpts") this.renderOpts();
-      if (e.key === "lookTime" || e.key === "lookClock") {
+      if (e.key === "lookTime" || e.key === "lookClock" || e.key === "lookMask" || e.key === "lookInk" || e.key === "lookTwist") {
         this.view.setColoring(this.ink());
         // a look that changed is for the next board: a fresh one, face down until asked for
         if (this.game && !this.root.hidden) this.newGame({ N: this.game.climbBase || this.game.N, wait: true });
