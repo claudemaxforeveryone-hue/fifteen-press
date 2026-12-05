@@ -31,6 +31,12 @@ export function soloLook(x) {
   return FRAME_LOOKS.includes(n) ? n : cleanLook(n);
 }
 
+/**
+ * Before a look the board stands dark this long, so the look comes out of the dark. Straight after a solve the
+ * solved numbers were on screen, and a one-frame look drawn over them was lost in their after-image.
+ */
+export const LOOK_GAP_MS = 300;
+
 /** A backward mask: right after a look every tile flashes a made-up number for this long, which wipes the after-image. */
 export const MASK_MS = 150;
 

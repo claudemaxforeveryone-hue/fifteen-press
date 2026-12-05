@@ -22,7 +22,7 @@ import { syncSoon } from "../sync.js";
 import { soloHistory, soloRated, signed } from "../solo-rating.js";
 import { Coach, COACH_TARGETS, COACH_LEVELS, coachAvailable } from "../coach.js";
 import { planFor, stageIndex, splitsOf, averageSplits, METHODS } from "../steps.js";
-import { SOLO_LOOKS, FRAME_LOOKS, FRAME_TITLE, MAX_LOOK, soloLook, lookLabel, typedLook, LOOK_INK, showFor, MASK_MS, LOOK_INKS, LOOK_TWISTS } from "../look.js";
+import { SOLO_LOOKS, FRAME_LOOKS, FRAME_TITLE, MAX_LOOK, soloLook, lookLabel, typedLook, LOOK_INK, showFor, MASK_MS, LOOK_INKS, LOOK_TWISTS, LOOK_GAP_MS } from "../look.js";
 
 const LIVE = {
   tps: "Tiles/sec",
@@ -354,13 +354,24 @@ export class PlayView {
     g.lookWaiting = false;
     this.markSeen(g);
     this.view.settle(); // the whole board from the first frame: an entrance would eat a short look
-    this.view.lookFx({ ink: this.s.lookInk, twist: this.s.lookTwist });
     this.cover.hidden = true;
     this.view.setHidden(false);
     const ms = g.look.s * 1000;
     g.dealtAt = performance.now();
     g.lockUntil = Infinity; // every move held until the look is over
     this.lookStop?.();
+    // the board stands dark for a moment first, so the look comes out of the dark and nothing seen before it lingers
+    this.setDark(true);
+    const gap = setTimeout(() => this.flashLook(g, ms), LOOK_GAP_MS);
+    this.lookStop = () => clearTimeout(gap);
+    this.renderControls();
+  }
+
+  /** The look itself, after the dark moment: shown for its frames, then the mask if it is on, then dark. */
+  flashLook(g, ms) {
+    if (this.game !== g || g.status !== "ready") return;
+    this.view.lookFx({ ink: this.s.lookInk, twist: this.s.lookTwist });
+    this.setDark(false);
     this.lookStop = showFor(
       ms,
       (t) => {
@@ -391,7 +402,6 @@ export class PlayView {
         this.lookStop = showFor(MASK_MS, () => {}, over);
       },
     );
-    this.renderControls();
   }
 
   /** A solve in the dark that can be given up: a look that has started, or hidden numbers with the clock going. */

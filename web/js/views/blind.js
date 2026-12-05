@@ -4,7 +4,7 @@
 // The progression is a 4×4 ladder of levels: solve a bigger part of the board blind each time,
 // then the same again with the home lights fading out, then with the whole board covered. Its attempts are reps under "blindlv:<level>".
 import { BoardView } from "../board-view.js";
-import { showFor, FRAME_LOOKS, FRAME_TITLE, lookLabel, MASK_MS, LOOK_INKS, LOOK_TWISTS } from "../look.js";
+import { showFor, FRAME_LOOKS, FRAME_TITLE, lookLabel, MASK_MS, LOOK_INKS, LOOK_TWISTS, LOOK_GAP_MS } from "../look.js";
 import { Game } from "../game.js";
 import * as audio from "../audio.js";
 import { h, clear, seg, relDate, toast } from "../ui.js";
@@ -268,6 +268,8 @@ export class BlindView {
     this.peeking = false;
     clearTimeout(this.shufTimer);
     this.shufTimer = 0;
+    clearTimeout(this.gapTimer);
+    this.gapTimer = 0;
     this.memoEnding = false;
     if (this.view) this.view.root.style.removeProperty("--anim");
   }
@@ -689,6 +691,14 @@ export class BlindView {
   }
 
   reveal() {
+    if (this.phase !== "ready" || this.gapTimer) return;
+    // a timed memo comes out of a dark board, so the numbers seen before it (a solve just ended) do not linger on it
+    if (this.opts.memo) this.gapTimer = setTimeout(() => this.revealNow(), LOOK_GAP_MS);
+    else this.revealNow();
+  }
+
+  revealNow() {
+    this.gapTimer = 0;
     if (this.phase !== "ready") return;
     const o = this.opts;
     this.memoStart = performance.now();
