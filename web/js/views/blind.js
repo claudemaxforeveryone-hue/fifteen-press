@@ -486,6 +486,7 @@ export class BlindView {
         ? { ...this.o, scramble: 0, finish: "call", showHome: false, peeks: 0, memo: cleanTrueMemo(this.o.trueMemo) }
         : this.o);
     this.lights = lv ? lv.lights : o.showHome ? "on" : "off";
+    this.view.still(this.isTrue);
     this.flashing.clear();
     this.justPassed = null;
     if (this.isTrue) same = false; // true blind: a scramble is seen once

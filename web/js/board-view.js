@@ -339,6 +339,11 @@ export class BoardView {
     this.root.classList.toggle("is-snap", !!on);
   }
 
+  /** Moves that land at once, with no slide and no landing effect: shapes alone are easy to lose mid-slide. */
+  still(on) {
+    this.root.classList.toggle("is-still", !!on);
+  }
+
   setHidden(hidden) {
     this.root.classList.toggle("is-covered", hidden);
   }
