@@ -22,7 +22,7 @@ import { syncSoon } from "../sync.js";
 import { soloHistory, soloRated, signed } from "../solo-rating.js";
 import { Coach, COACH_TARGETS, COACH_LEVELS, coachAvailable } from "../coach.js";
 import { planFor, stageIndex, splitsOf, averageSplits, METHODS } from "../steps.js";
-import { SOLO_LOOKS, FRAME_LOOKS, FRAME_TITLE, MAX_LOOK, soloLook, lookLabel, typedLook, LOOK_INK, showFor, MASK_MS, LOOK_INKS, LOOK_TWISTS, LOOK_GAP_MS } from "../look.js";
+import { SOLO_LOOKS, FRAME_LOOKS, FRAME_TITLE, MAX_LOOK, soloLook, lookLabel, typedLook, LOOK_INK, showFor, MASK_MS, LOOK_INKS, LOOK_TWISTS, LOOK_GAP_MS, MASKS, maskKind, maskSetting } from "../look.js";
 
 const LIVE = {
   tps: "Tiles/sec",
@@ -291,15 +291,7 @@ export class PlayView {
               null,
               seg(LOOK_INKS, LOOK_INKS.some((x) => x.value === s.lookInk) ? s.lookInk : "full", (v) => this.store.set("lookInk", v), "Ink while you look"),
               seg(LOOK_TWISTS, LOOK_TWISTS.some((x) => x.value === s.lookTwist) ? s.lookTwist : "none", (v) => this.store.set("lookTwist", v), "The board while you look"),
-              h(
-                "div",
-                { class: "seg", role: "group", "aria-label": "Mask" },
-                h(
-                  "button",
-                  { type: "button", "aria-pressed": String(!!s.lookMask), title: `Right after the look every tile flashes a made-up number for ${MASK_MS / 1000} s, which wipes the after-image`, onclick: () => this.store.set("lookMask", !s.lookMask) },
-                  "mask",
-                ),
-              ),
+              seg(MASKS, maskKind(s.lookMask) || "off", (v) => this.store.set("lookMask", maskSetting(v)), "Mask"),
             )
           : null,
         row("sight", null, chips("Memory and sight", ["Memory and sight"])),
@@ -396,9 +388,10 @@ export class PlayView {
           g.lockUntil = 0;
           if (g.status !== "solved" && g.status !== "failed") this.setDark(true); // paused too: it is dark when it comes back
         };
-        if (!this.s.lookMask || g.status === "failed") return over();
+        const kind = maskKind(this.s.lookMask);
+        if (!kind || g.status === "failed") return over();
         // the mask: made-up numbers for a moment, every move still held, then dark
-        this.view.mask(true);
+        this.view.mask(true, kind);
         this.lookStop = showFor(MASK_MS, () => {}, over);
       },
     );

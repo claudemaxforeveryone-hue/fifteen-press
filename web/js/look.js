@@ -40,6 +40,25 @@ export const LOOK_GAP_MS = 300;
 /** A backward mask: right after a look every tile flashes a made-up number for this long, which wipes the after-image. */
 export const MASK_MS = 150;
 
+/**
+ * The masks. Noise fills every tile with # marks: it wipes the after-image and plants nothing. Numbers flashes a
+ * made-up number on every tile, which also plants wrong ones to fight. Kept as false (none), true (numbers, the
+ * first mask there was) or "noise".
+ */
+export const MASKS = [
+  { value: "off", label: "no mask", title: "The look ends straight into the dark" },
+  { value: "noise", label: "noise mask", title: `Right after the look every tile shows # marks for ${MASK_MS / 1000} s: the after-image is wiped, and nothing is put in its place` },
+  { value: "digits", label: "number mask", title: `Right after the look every tile flashes a made-up number for ${MASK_MS / 1000} s: the after-image is wiped, and wrong numbers are put in its place` },
+];
+/** The mask a setting asks for: null, "noise" or "digits". */
+export function maskKind(v) {
+  return v === "noise" ? "noise" : v ? "digits" : null;
+}
+/** The setting for a mask picked from MASKS. */
+export function maskSetting(v) {
+  return v === "noise" ? "noise" : v === "digits";
+}
+
 /** How the numbers are inked during a look: full, faint or ghost. */
 export const LOOK_INKS = [
   { value: "full", label: "full", title: "The numbers at full strength" },

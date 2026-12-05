@@ -57,7 +57,7 @@ export const DEFAULT_SETTINGS = {
   lookTime: 0,
   lookClock: "in", // 'in' | 'ex'
   lookLast: 0.5, // the look to come back to when it is switched on again
-  lookMask: false, // made-up numbers flash right after the look (see look.js MASK_MS)
+  lookMask: false, // a mask right after the look: false, true (made-up numbers) or "noise" (# marks); see look.js MASKS
   lookInk: "full", // 'full' | 'faint' | 'ghost': the numbers while you look
   lookTwist: "none", // 'none' | 'mirror' | 'turn': the board while you look
   playOpts: false, // the options under the sizes on Play, open or shut
