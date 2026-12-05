@@ -96,6 +96,12 @@ run it. In that case use "Run from source" below.
   a room each clock waits for its own first move, the quicker clock takes the
   round, and a clock that has not started starts when the other side finishes. A
   friend on 5.12 gets a plain countdown instead.
+- **Harder looks**: 1 ns and 1 µs picks, which are one frame, the least a screen
+  can draw. With a look on, Play has a harder row: faint or ghost numbers, the
+  board mirrored or upside down while you look, and a mask (made-up numbers for
+  0.15 s right after the look, which wipes the after-image). True blind has the
+  same, plus a shuffle after the memo: 5 to 40 random moves slide by on the dark
+  board, slow, normal or fast, and you solve from where they leave it.
 - **Friends**: every device has a friend code. Swap codes or friend links once, and
   after that you see who is online and challenge them with one press.
 - **Engines**: eleven engine opponents from 400 to 2500, always there and offline, for

@@ -4,7 +4,7 @@
 // The progression is a 4×4 ladder of levels: solve a bigger part of the board blind each time,
 // then the same again with the home lights fading out, then with the whole board covered. Its attempts are reps under "blindlv:<level>".
 import { BoardView } from "../board-view.js";
-import { showFor } from "../look.js";
+import { showFor, FRAME_LOOKS, FRAME_TITLE, lookLabel, MASK_MS, LOOK_INKS, LOOK_TWISTS } from "../look.js";
 import { Game } from "../game.js";
 import * as audio from "../audio.js";
 import { h, clear, seg, relDate, toast } from "../ui.js";
@@ -30,12 +30,26 @@ export const BLIND_DEFAULTS = {
   mode: "free", // 'free': any size and scramble. 'ladder': the 4×4 progression. 'chain': the chain method trainer
   level: 0, // the level picked in the progression. 0: the first one not passed yet
   trueMemo: 10, // true blind: seconds to memorise, any time from 0.01 s to 10 min. 0: until you hide it
+  trueInk: "full", // true blind: the numbers while you memorise: 'full' | 'faint' | 'ghost'
+  trueTwist: "none", // true blind: the board while you memorise: 'none' | 'mirror' | 'turn'
+  trueMask: false, // true blind: made-up numbers flash as a timed memo ends
+  trueShuffle: 0, // true blind: random moves played on the dark board after the memo, to be tracked. 0: none
+  trueSpeed: "normal", // true blind: how fast those moves go: 'slow' | 'normal' | 'fast'
 };
 
 /** True blind: 3×3, a memo time of your own, then the numbers go dark for good and only the shapes move. */
 const TRUE_N = 3;
 const TRUE_MAX_MEMO = 600;
+/** True blind's shuffle: moves played on the dark board after the memo, and how long each slide takes. */
+const SHUFFLES = [0, 5, 10, 20, 40].map((v) => ({ value: v, label: v ? String(v) : "off", title: v ? `${v} random moves played on the dark board after the memo, to follow by eye` : "No shuffle" }));
+const SHUFFLE_MS = { slow: 420, normal: 230, fast: 110 };
+const SPEEDS = [
+  { value: "slow", label: "slow" },
+  { value: "normal", label: "normal" },
+  { value: "fast", label: "fast" },
+];
 export function cleanTrueMemo(x) {
+  if (FRAME_LOOKS.includes(Number(x))) return Number(x); // one frame, the least a screen can show
   const n = Math.round(Number(x) * 100) / 100;
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.min(TRUE_MAX_MEMO, Math.max(0.01, n));
@@ -107,7 +121,9 @@ export function levelState(reps) {
 }
 
 // true blind goes far shorter
-const TRUE_MEMO = [0.01, 0.05, 0.1, 0.5, 1, 3, 10, 30].map((v) => ({ value: v, label: v + " s" })).concat({ value: 0, label: "Until first move" });
+const TRUE_MEMO = [...FRAME_LOOKS, 0.01, 0.05, 0.1, 0.5, 1, 3, 10, 30]
+  .map((v) => ({ value: v, label: lookLabel(v), title: FRAME_LOOKS.includes(v) ? FRAME_TITLE : null }))
+  .concat({ value: 0, label: "Until first move" });
 const MEMO = [
   { value: 0, label: "Until first move" },
   { value: 3, label: "3 s" },
@@ -250,6 +266,10 @@ export class BlindView {
     this.memoStop = null;
     this.peekTimer = 0;
     this.peeking = false;
+    clearTimeout(this.shufTimer);
+    this.shufTimer = 0;
+    this.memoEnding = false;
+    if (this.view) this.view.root.style.removeProperty("--anim");
   }
 
   key() {
@@ -439,6 +459,33 @@ export class BlindView {
           "div",
           { class: "controls-col" },
           row("Time to memorise", h("div", { class: "play-optset" }, seg(TRUE_MEMO, memo, (v) => this.setOpt("trueMemo", v), "Time to memorise"), typed)),
+          row(
+            "Harder",
+            h(
+              "div",
+              { class: "play-optset" },
+              seg(LOOK_INKS, LOOK_INKS.some((x) => x.value === o.trueInk) ? o.trueInk : "full", (v) => this.setOpt("trueInk", v), "Ink while you memorise"),
+              seg(LOOK_TWISTS, LOOK_TWISTS.some((x) => x.value === o.trueTwist) ? o.trueTwist : "none", (v) => this.setOpt("trueTwist", v), "The board while you memorise"),
+              h(
+                "div",
+                { class: "seg", role: "group", "aria-label": "Mask" },
+                h(
+                  "button",
+                  { type: "button", "aria-pressed": String(!!o.trueMask), title: `As the memo ends every tile flashes a made-up number for ${MASK_MS / 1000} s, which wipes the after-image`, onclick: () => this.setOpt("trueMask", !o.trueMask) },
+                  "mask",
+                ),
+              ),
+            ),
+          ),
+          row(
+            "Shuffle after",
+            h(
+              "div",
+              { class: "play-optset" },
+              seg(SHUFFLES, SHUFFLES.some((x) => x.value === o.trueShuffle) ? o.trueShuffle : 0, (v) => this.setOpt("trueShuffle", v), "Moves after the memo"),
+              o.trueShuffle ? seg(SPEEDS, SHUFFLE_MS[o.trueSpeed] ? o.trueSpeed : "normal", (v) => this.setOpt("trueSpeed", v), "Shuffle speed") : null,
+            ),
+          ),
           toggle("Hide the clock and move count while solving", "hideClock"),
         ),
       );
@@ -497,6 +544,7 @@ export class BlindView {
     this.peeks = 0;
     this.memoMs = null;
     this.memoStart = 0;
+    this.shufMs = 0;
     this.result = null;
     const g = (this.game = new Game({
       N,
@@ -522,6 +570,10 @@ export class BlindView {
 
   setPhase(p) {
     this.phase = p;
+    if (p !== "memo") {
+      this.view.mask(false); // a mask or a harder memo is over once the memo is
+      this.view.lookFx(null);
+    }
     if (p === "hidden") this.clockEl.textContent = "0.00";
     this.cover();
     this.renderHead();
@@ -533,7 +585,7 @@ export class BlindView {
   /** Numbers and home colours on or off for the current phase. */
   cover() {
     const o = this.opts;
-    const blind = this.phase === "hidden" || this.phase === "solve";
+    const blind = this.phase === "hidden" || this.phase === "solve" || this.phase === "shuffle";
     const hideNums = (this.phase === "ready" || blind) && !this.peeking;
     this.view.setMods({ "mod-blind": hideNums });
     this.view.setRunning(hideNums);
@@ -566,10 +618,15 @@ export class BlindView {
       hint =
         (lv ? lv.memo + " " : "") +
         (o.memo
-          ? `${o.memo} s, then the numbers hide. Space or a move hides them sooner.`
+          ? `${lookLabel(o.memo)}, then the numbers hide. Space${this.isTrue && o.trueShuffle ? "" : " or a move"} hides them sooner.`
           : lv
             ? "The numbers hide when you press Space or make your first move."
-            : "Take your time. The numbers hide when you press Space or make your first move.");
+            : this.isTrue && o.trueShuffle
+              ? "Take your time. The numbers hide when you press Space."
+              : "Take your time. The numbers hide when you press Space or make your first move.");
+    } else if (p === "shuffle") {
+      title = "Watch";
+      hint = `${o.trueShuffle} moves`;
     } else if (p === "hidden") {
       title = "Go";
       hint = this.lights === "dark" ? "The board is covered. Make your first move with the keys." : "The numbers are hidden. Make your first move.";
@@ -612,6 +669,7 @@ export class BlindView {
         btn("Hide and start", "Space", () => this.space(), "btn--primary"),
         btn("New scramble", "N", () => this.skip()),
       );
+    else if (p === "shuffle") this.controls.append(h("span", { class: "spacer" }), btn("Give up", "Esc", () => this.giveUp()));
     else if (p === "hidden" || p === "solve") {
       if (p === "solve" && o.finish === "call") this.controls.append(btn("Done", "Enter", () => this.call(), "btn--primary"));
       if (!this.isTrue) this.controls.append(btn("Undo", "Z", () => this.undo()));
@@ -635,6 +693,7 @@ export class BlindView {
     const o = this.opts;
     this.memoStart = performance.now();
     this.setPhase("memo");
+    if (this.isTrue) this.view.lookFx({ ink: o.trueInk, twist: o.trueTwist });
     // a timed memo is counted in frames the screen draws, from a whole board, and ends with no fade
     this.view.snap(!!o.memo);
     if (o.memo) {
@@ -645,9 +704,7 @@ export class BlindView {
         (t) => {
           if (this.phase === "memo") this.memoStart = t;
         },
-        () => {
-          if (this.phase === "memo") this.setPhase("hidden");
-        },
+        () => this.afterMemo(),
       );
     } else this.view.enter();
     this.startClock();
@@ -674,7 +731,7 @@ export class BlindView {
 
   onFirstMove() {
     this.memoStop?.();
-    this.memoMs = Math.max(0, Math.round(this.game.t0 - this.memoStart));
+    this.memoMs = Math.max(0, Math.round(this.game.t0 - this.memoStart - (this.shufMs || 0))); // the shuffle is not memo time
     this.clockEl.textContent = this.opts.hideClock ? "-" : "0.00";
     if (this.opts.hideClock) this.movesEl.textContent = "-";
     this.setPhase("solve");
@@ -758,7 +815,11 @@ export class BlindView {
   }
 
   giveUp() {
-    if (this.phase !== "hidden" && this.phase !== "solve") return;
+    if (this.phase !== "hidden" && this.phase !== "solve" && this.phase !== "shuffle") return;
+    if (this.phase === "shuffle") {
+      this.game.board = this.view.board.slice(); // the board as the shuffle left it so far
+      this.view.still(this.isTrue);
+    }
     this.end(false);
   }
 
@@ -773,7 +834,7 @@ export class BlindView {
       g.status = ok ? "solved" : "failed";
     }
     const exec = g.moves.length ? Math.round(g.elapsed()) : 0;
-    const memo = this.memoMs != null ? this.memoMs : Math.max(0, Math.round(now - this.memoStart));
+    const memo = this.memoMs != null ? this.memoMs : Math.max(0, Math.round(now - this.memoStart - (this.shufMs || 0)));
     const lv = this.lv;
     let left = 0;
     if (lv) left = lv.tiles.filter((t) => g.board[t - 1] !== t).length;
@@ -792,6 +853,10 @@ export class BlindView {
       call: o.finish === "call" ? 1 : 0,
       retry: this.retry ? 1 : 0,
       left,
+      ...(this.isTrue && o.trueShuffle ? { sh: o.trueShuffle, sp: o.trueSpeed } : null), // the harder memos, so they can be told apart
+      ...(this.isTrue && o.trueMask ? { mk: 1 } : null),
+      ...(this.isTrue && o.trueInk && o.trueInk !== "full" ? { ink: o.trueInk } : null),
+      ...(this.isTrue && o.trueTwist && o.trueTwist !== "none" ? { tw: o.trueTwist } : null),
     };
     if (g.undos) rep.un = g.undos;
     if (lv) rep.lv = lv.id;
@@ -828,9 +893,69 @@ export class BlindView {
 
   /** Done memorising: hide the numbers and wait for the first move. */
   hideNow() {
-    if (this.phase !== "memo") return;
+    if (this.phase !== "memo" || this.memoEnding) return;
     this.memoStop?.();
-    this.setPhase("hidden");
+    this.afterMemo();
+  }
+
+  /** What follows a memo. In true blind: the mask, then the shuffle, each if it is on; then the shapes. */
+  afterMemo() {
+    if (this.phase !== "memo" || this.memoEnding) return;
+    const o = this.opts;
+    if (!this.isTrue || (!o.trueMask && !o.trueShuffle)) return this.setPhase("hidden");
+    this.memoEnding = true;
+    const next = () => {
+      if (this.phase !== "memo") return;
+      if (o.trueShuffle) this.shuffle(o.trueShuffle, SHUFFLE_MS[o.trueSpeed] || SHUFFLE_MS.normal);
+      else this.setPhase("hidden");
+    };
+    if (!o.trueMask) return next();
+    // the mask: made-up numbers for a moment, so the after-image is gone
+    this.view.lookFx(null);
+    this.view.mask(true);
+    this.memoStop = showFor(MASK_MS, () => {}, next);
+  }
+
+  /** True blind's shuffle: `n` random moves played on the dark board, one slide each, to be followed by eye. */
+  shuffle(n, ms) {
+    const g = this.game;
+    const N = g.N;
+    this.setPhase("shuffle");
+    const from = performance.now();
+    let b = g.board.slice();
+    let prev = -1;
+    const steps = [];
+    for (let i = 0; i < n; i++) {
+      const z = b.indexOf(0);
+      const r = Math.floor(z / N);
+      const c = z % N;
+      const near = [r > 0 ? z - N : -1, r < N - 1 ? z + N : -1, c > 0 ? z - 1 : -1, c < N - 1 ? z + 1 : -1].filter((x) => x >= 0 && x !== prev);
+      const to = near[Math.floor(Math.random() * near.length)];
+      b = b.slice();
+      b[z] = b[to];
+      b[to] = 0;
+      prev = z;
+      steps.push(b);
+    }
+    this.view.still(false); // these slides are there to be watched
+    this.view.root.style.setProperty("--anim", ms + "ms");
+    let i = 0;
+    const step = () => {
+      if (this.phase !== "shuffle" || this.game !== g) return;
+      if (i < steps.length) {
+        this.view.set(steps[i++], N);
+        this.shufTimer = setTimeout(step, ms + 60);
+        return;
+      }
+      this.view.root.style.removeProperty("--anim");
+      this.view.still(this.isTrue);
+      this.shufMs = performance.now() - from;
+      g.board = b.slice(); // the solve starts from where the shuffle left it
+      g.start = b.slice();
+      this.memoEnding = false;
+      this.setPhase("hidden");
+    };
+    this.shufTimer = setTimeout(step, 300); // a breath before the first move
   }
 
   /** A different scramble while still memorising. Nothing is logged, except in true blind, where it is a DNF. */
@@ -882,7 +1007,8 @@ export class BlindView {
   tryMove(dir, source) {
     const g = this.game;
     const p = this.phase;
-    if (!g || p === "ready" || p === "done") return false;
+    if (!g || p === "ready" || p === "done" || p === "shuffle") return false;
+    if (p === "memo" && this.isTrue && (this.opts.trueShuffle || this.memoEnding)) return void audio.bump(); // the memo ends with Space, so the shuffle is not skipped
     if (!g.move(dir, { source })) {
       audio.bump();
       return false;
@@ -893,7 +1019,8 @@ export class BlindView {
   tryCell(cell) {
     const g = this.game;
     if (!g) return;
-    if (this.phase === "ready") return;
+    if (this.phase === "ready" || this.phase === "shuffle") return;
+    if (this.phase === "memo" && this.isTrue && (this.opts.trueShuffle || this.memoEnding)) return void audio.bump();
     const N = g.N;
     const b = g.blank();
     const br = Math.floor(b / N),
@@ -953,7 +1080,7 @@ export class BlindView {
         lv
           ? `${lv.name}. ${LIGHTS[lv.lights]}: ${LIGHT_NOTE[lv.lights]}` + (lv.finish === "call" ? " It does not stop by itself: press Enter when you think it is solved." : "")
           : this.isTrue
-            ? `3×3, full scrambles, ${o.memo ? o.memo + " s" : "open"} memo, you call it`
+            ? `3×3, full scrambles, ${o.memo ? lookLabel(o.memo) : "open"} memo, you call it`
             : `${this.N}×${this.N}, ${scrName(o.scramble)}, home lights ${o.showHome ? "on" : "off"}`,
       ),
       lv

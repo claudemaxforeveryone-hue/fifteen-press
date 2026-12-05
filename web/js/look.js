@@ -14,6 +14,47 @@ export function cleanLook(x) {
   return Math.min(MAX_LOOK, n);
 }
 
+/**
+ * Looks far below anything a screen can draw: each is one frame, the least a screen can show (about 17 ms at
+ * 60 Hz, 7 ms at 144 Hz). For Play and the Blind page only; a 1v1 room keeps to cleanLook, so a friend on an
+ * older version never meets one.
+ */
+export const FRAME_LOOKS = [1e-9, 1e-6];
+export const FRAME_TITLE = "One frame: the least your screen can draw";
+
+/** The looks offered with one press on Play and the Blind page: the one-frame ones first. */
+export const SOLO_LOOKS = [0, ...FRAME_LOOKS, ...LOOKS.slice(1)];
+
+/** A look as Play keeps it: a one-frame look as it is, anything else as cleanLook keeps it. */
+export function soloLook(x) {
+  const n = Number(x);
+  return FRAME_LOOKS.includes(n) ? n : cleanLook(n);
+}
+
+/** A backward mask: right after a look every tile flashes a made-up number for this long, which wipes the after-image. */
+export const MASK_MS = 150;
+
+/** How the numbers are inked during a look: full, faint or ghost. */
+export const LOOK_INKS = [
+  { value: "full", label: "full", title: "The numbers at full strength" },
+  { value: "faint", label: "faint", title: "The numbers faint while you look" },
+  { value: "ghost", label: "ghost", title: "The numbers barely there while you look" },
+];
+
+/** The board turned while you look, back to normal for the solve. */
+export const LOOK_TWISTS = [
+  { value: "none", label: "as is", title: "The board as it is" },
+  { value: "mirror", label: "mirrored", title: "Shown mirrored, left for right; you solve it the right way round" },
+  { value: "turn", label: "upside down", title: "Shown turned half a turn; you solve it the right way up" },
+];
+
+/** "1 ns", "1 µs", "0.5 s", or "off". */
+export function lookLabel(s) {
+  if (s === 1e-9) return "1 ns";
+  if (s === 1e-6) return "1 µs";
+  return s ? `${s} s` : "off";
+}
+
 /** A look typed into a box: never off (there is a button for that), so anything too small is the shortest look. */
 export function typedLook(text) {
   const n = Number(text);

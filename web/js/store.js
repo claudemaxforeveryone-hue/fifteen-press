@@ -57,6 +57,9 @@ export const DEFAULT_SETTINGS = {
   lookTime: 0,
   lookClock: "in", // 'in' | 'ex'
   lookLast: 0.5, // the look to come back to when it is switched on again
+  lookMask: false, // made-up numbers flash right after the look (see look.js MASK_MS)
+  lookInk: "full", // 'full' | 'faint' | 'ghost': the numbers while you look
+  lookTwist: "none", // 'none' | 'mirror' | 'turn': the board while you look
   playOpts: false, // the options under the sizes on Play, open or shut
   practiceOn: false, // practice mode: solves are kept but never count toward averages, records or stats
   coachTarget: "method", // 'method' | 'engine'

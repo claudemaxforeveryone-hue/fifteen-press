@@ -339,6 +339,40 @@ export class BoardView {
     this.root.classList.toggle("is-snap", !!on);
   }
 
+  /** A backward mask: every number swapped for a made-up one (none keeps its own), or back to the real ones. */
+  mask(on) {
+    const n = this.tiles.size;
+    let order = null;
+    if (on && n > 1) {
+      do {
+        order = Array.from({ length: n }, (_, i) => i + 1);
+        for (let i = n - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [order[i], order[j]] = [order[j], order[i]];
+        }
+      } while (order.some((v, i) => v === i + 1));
+    }
+    if (!on && !this.masked) return;
+    this.masked = !!order;
+    let i = 0;
+    for (const [t, el] of this.tiles) {
+      const num = el.firstChild;
+      const v = order ? order[i++] : t;
+      num.textContent = v;
+      num.dataset.n = v;
+    }
+  }
+
+  /** How a look is shown: the numbers' ink (full, faint, ghost) and a twist (none, mirror, turn). null clears both. */
+  lookFx(fx) {
+    const ink = fx ? fx.ink : "full";
+    const twist = fx ? fx.twist : "none";
+    this.root.classList.toggle("look-faint", ink === "faint");
+    this.root.classList.toggle("look-ghost", ink === "ghost");
+    this.root.classList.toggle("look-mirror", twist === "mirror");
+    this.root.classList.toggle("look-turn", twist === "turn");
+  }
+
   /** Moves that land at once, with no slide and no landing effect: shapes alone are easy to lose mid-slide. */
   still(on) {
     this.root.classList.toggle("is-still", !!on);
