@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1122">
+<meta name="description" content="Glance: a number flashes for as long as you choose, then hides. Type it back. Each clean round adds a digit.">
+<title>Glance</title>
+<link rel="icon" href="../icon.png" type="image/png">
+<style>
+/* Glance. A number memory game beside Fifteen Press: night ink, one lamp accent, square corners. */
+@font-face{font-family:"Maple Mono";src:url(../fonts/maple-mono-regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Maple Mono";src:url(../fonts/maple-mono-semibold.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:"Fraunces";src:url(../fonts/fraunces-italic.woff2) format("woff2");font-style:italic;font-weight:300 600;font-display:swap}
+:root{
+  --paper:#0b1122;--paper-2:#121a30;--paper-3:#18223c;--rule:#232e4d;--hair:#151d35;
+  --ink:#e3e8fb;--ink-2:#c5cbe3;--ink-3:#8a93b3;--faint:#5d6888;
+  --spot:#f4c58a;--spot-ink:#0b1122;--alert:#ff8a8a;--block:#1b2643;
+  --ui:"Maple Mono","Maple Mono NF",Consolas,ui-monospace,monospace;--display:"Fraunces",Georgia,serif;
+}
+*{box-sizing:border-box;border-radius:0;min-width:0}
+html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--ui);font-size:14px;line-height:1.5}
+body{min-height:100svh;display:flex;flex-direction:column;align-items:center;padding:16px 16px 40px}
+button,input{font:inherit;color:inherit}
+.wrap{width:100%;max-width:960px}
+.top{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--rule)}
+.top h1{margin:0;font-size:18px;font-weight:600;letter-spacing:.02em}
+.top .tag{font-family:var(--display);font-style:italic;font-weight:300;color:var(--ink-3);font-size:16px}
+.top .back{margin-left:auto;color:var(--ink-3);text-decoration:none;font-size:12px}
+.top .back:hover{color:var(--ink)}
+
+.controls{display:flex;flex-wrap:wrap;gap:12px 24px;padding:14px 0;border-bottom:1px solid var(--rule)}
+.controls[aria-disabled=true]{opacity:.45;pointer-events:none}
+.ctl{display:flex;flex-direction:column;gap:6px}
+.ctl>span{font-size:11px;color:var(--ink-3)}
+.seg,.chips{display:flex;flex-wrap:wrap}
+.seg button,.step button,.chips button{background:var(--paper-2);border:1px solid var(--rule);padding:5px 10px;cursor:pointer;color:var(--ink-2);font-size:12px;min-height:30px}
+.seg button+button,.chips button+button{border-left:0}
+.seg button[aria-pressed=true],.chips button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.look{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.num{width:64px;background:var(--paper-2);border:1px solid var(--rule);padding:5px 8px;font-size:12px;text-align:right;min-height:30px}
+:focus-visible{outline:1px solid var(--spot);outline-offset:1px}
+.step{display:flex;align-items:center}
+.step output{min-width:40px;text-align:center;border:1px solid var(--rule);border-left:0;border-right:0;padding:5px 0;font-size:12px;background:var(--paper-2);min-height:30px;line-height:18px}
+
+.status{display:flex;gap:20px;align-items:baseline;padding:14px 0 8px;font-size:12px;color:var(--ink-3);flex-wrap:wrap}
+.status b{color:var(--ink);font-weight:600}
+.status .clock{margin-left:auto;font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums;min-width:4ch;text-align:right}
+.bar{height:2px;background:var(--hair)}
+.bar i{display:block;height:100%;width:0;background:var(--spot)}
+
+.stage{min-height:clamp(220px,38svh,380px);display:grid;place-items:center;border:1px solid var(--hair);border-top:0;padding:24px 16px;text-align:center}
+.flash{font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.06em;line-height:1;white-space:nowrap;user-select:none;-webkit-user-select:none}
+.answer{width:min(100%,720px);background:var(--paper-2);border:1px solid var(--rule);text-align:center;font-weight:600;letter-spacing:.06em;padding:14px 8px;caret-color:var(--spot);font-variant-numeric:tabular-nums}
+.answer:focus{outline:none;border-color:var(--spot)}
+.compare{display:grid;gap:14px;justify-items:center}
+.compare .row{display:flex;gap:16px;align-items:baseline;justify-content:center;flex-wrap:wrap}
+.compare .lab{font-size:11px;color:var(--ink-3);width:5.5em;text-align:right;font-weight:400;letter-spacing:0}
+.compare .digits{font-weight:600;letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.compare .bad{color:var(--alert);text-decoration:underline;text-underline-offset:.15em}
+.compare .gone{color:var(--faint)}
+
+.foot{display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:18px;text-align:center}
+.msg{margin:0;font-size:16px;min-height:1.5em}
+.msg.clean{color:var(--spot)}
+.hint{margin:0;font-size:12px;color:var(--ink-3);min-height:1.5em}
+.go{margin-top:6px;background:var(--ink);color:var(--paper);border:1px solid var(--ink);padding:10px 32px;cursor:pointer;font-weight:600;letter-spacing:.04em;min-height:44px}
+.go:hover{background:var(--spot);border-color:var(--spot);color:var(--spot-ink)}
+.go[hidden]{display:none}
+
+details{margin-top:28px;border-top:1px solid var(--rule);padding-top:10px;font-size:12px;color:var(--ink-3)}
+summary{cursor:pointer}
+table{border-collapse:collapse;margin-top:8px;width:100%;max-width:560px}
+td,th{text-align:left;padding:3px 12px 3px 0;font-weight:400;font-variant-numeric:tabular-nums}
+th{color:var(--faint)}
+td.cl{color:var(--spot)}
+@media (max-width:560px){.controls{gap:10px 16px}.compare .lab{width:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>glance</h1>
+    <span class="tag">see it, lose it, type it back</span>
+    <a class="back" href="../">fifteen press</a>
+  </header>
+
+  <section class="controls" id="controls" aria-label="Settings">
+    <div class="ctl"><span>look time, seconds</span>
+      <div class="look">
+        <input class="num" id="look" type="number" min="0.1" max="60" step="0.1" inputmode="decimal" aria-label="Look time in seconds">
+        <div class="chips" id="lookChips"></div>
+      </div>
+    </div>
+    <div class="ctl"><span>the time is</span><div class="seg" data-k="per"></div></div>
+    <div class="ctl"><span>start at, digits</span>
+      <div class="step"><button type="button" id="cMinus" aria-label="Fewer digits">-</button><output id="count"></output><button type="button" id="cPlus" aria-label="More digits">+</button></div>
+    </div>
+    <div class="ctl"><span>misses allowed</span><div class="seg" data-k="lives"></div></div>
+  </section>
+
+  <div class="status" aria-live="polite">
+    <span id="sLevel"></span><span id="sLives"></span><span id="sBest"></span>
+    <span class="clock" id="clock"></span>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+  <div class="stage" id="stage"></div>
+
+  <div class="foot">
+    <p class="msg" id="msg" aria-live="polite"></p>
+    <p class="hint" id="hint"></p>
+    <button type="button" class="go" id="go">start</button>
+  </div>
+
+  <details id="histBox"><summary>last rounds</summary><table id="hist"></table></details>
+</div>
+
+<script>
+"use strict";
+{
+const KEY = "glance.v2";
+const MAXD = 60;
+const SEGS = {
+  per: [["total", "total"], ["digit", "per digit"]],
+  lives: [["0", "none"], ["1", "1"], ["3", "3"]],
+};
+const LOOKS = [0.5, 1, 2, 3, 5];
+const $ = id => document.getElementById(id);
+const stage = $("stage");
+const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
+const S = Object.assign({ look: 1, per: "total", start: 1, lives: "1" }, stored.settings || {});
+let best = stored.best || {};
+let hist = stored.hist || [];
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ settings: S, best, hist })); } catch {} };
+
+let phase = "idle"; // idle | look | recall | result | over
+let run = null;     // { len, misses, top }
+let R = null;       // the round
+let raf = 0;
+
+const allowed = () => +S.lives; // misses you can make; one more ends the run
+const lookMs = len => S.look * 1000 * (S.per === "digit" ? len : 1);
+const bestKey = () => S.look + "|" + S.per;
+const dg = n => n + (n === 1 ? " digit" : " digits");
+const fmt = s => (Math.round(s * 10) / 10).toFixed(1);
+function makeNumber(len) {
+  let s = String(1 + Math.floor(Math.random() * 9));
+  while (s.length < len) s += Math.floor(Math.random() * 10);
+  return s;
+}
+/* as big as fits on one line */
+function sizeFor(len) {
+  const w = Math.min(stage.clientWidth || 600, 960) * 0.88;
+  return Math.max(16, Math.min(120, w / (len * 0.68)));
+}
+
+/* ---------- settings ---------- */
+function renderControls() {
+  document.querySelectorAll(".seg").forEach(seg => {
+    const k = seg.dataset.k;
+    if (!seg.children.length) for (const [v, label] of SEGS[k]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = label; b.dataset.v = v;
+      b.addEventListener("click", () => { S[k] = v; b.blur(); changed(); });
+      seg.appendChild(b);
+    }
+    for (const b of seg.children) b.setAttribute("aria-pressed", String(S[k] === b.dataset.v));
+  });
+  const chips = $("lookChips");
+  if (!chips.children.length) for (const v of LOOKS) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = v; b.dataset.v = v;
+    b.addEventListener("click", () => { S.look = v; b.blur(); changed(); });
+    chips.appendChild(b);
+  }
+  for (const b of chips.children) b.setAttribute("aria-pressed", String(+b.dataset.v === S.look));
+  $("look").value = fmt(S.look);
+  S.start = Math.max(1, Math.min(S.start, MAXD));
+  $("count").textContent = S.start;
+}
+$("look").addEventListener("change", e => {
+  let v = parseFloat(e.target.value);
+  if (!isFinite(v)) v = S.look;
+  S.look = Math.round(Math.min(60, Math.max(0.1, v)) * 10) / 10;
+  changed();
+});
+$("cMinus").addEventListener("click", () => { S.start--; changed(); });
+$("cPlus").addEventListener("click", () => { S.start++; changed(); });
+function changed() {
+  if (phase === "look" || phase === "recall") return;
+  run = null; R = null; phase = "idle";
+  renderControls(); save(); stage.innerHTML = ""; paint();
+}
+
+/* ---------- a round ---------- */
+function startRound() {
+  if (phase === "look" || phase === "recall") return;
+  if (!run || phase === "over") run = { len: S.start, misses: 0, top: 0 };
+  const len = run.len;
+  R = { len, n: makeNumber(len), ms: lookMs(len) };
+  stage.innerHTML = "";
+  const f = document.createElement("div");
+  f.className = "flash"; f.textContent = R.n; f.style.fontSize = sizeFor(len) + "px";
+  stage.appendChild(f);
+  phase = "look";
+  R.t0 = performance.now();
+  paint();
+  cancelAnimationFrame(raf);
+  const tick = now => {
+    if (phase !== "look") return;
+    const left = R.ms - (now - R.t0);
+    if (left <= 0) { hide(); return; }
+    $("bar").style.width = (left / R.ms) * 100 + "%";
+    $("clock").textContent = fmt(left / 1000);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function hide() {
+  if (phase !== "look") return;
+  cancelAnimationFrame(raf);
+  phase = "recall";
+  R.r0 = performance.now();
+  $("bar").style.width = "0";
+  stage.innerHTML = "";
+  const inp = document.createElement("input");
+  inp.className = "answer"; inp.id = "answer";
+  inp.inputMode = "numeric"; inp.autocomplete = "off"; inp.enterKeyHint = "done";
+  inp.setAttribute("aria-label", "Type the number");
+  inp.style.fontSize = Math.min(64, sizeFor(R.len)) + "px";
+  inp.addEventListener("input", () => { inp.value = inp.value.replace(/\D/g, "").slice(0, MAXD); paint(); });
+  inp.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); finish(); }
+  });
+  stage.appendChild(inp);
+  inp.focus();
+  paint();
+  const tick = now => {
+    if (phase !== "recall") return;
+    $("clock").textContent = fmt((now - R.r0) / 1000);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function finish() {
+  if (phase !== "recall") return;
+  cancelAnimationFrame(raf);
+  const typed = ($("answer") || {}).value || "";
+  const ms = performance.now() - R.r0;
+  const clean = typed === R.n;
+  R.typed = typed; R.clean = clean; R.rms = ms;
+
+  /* what it was over what you typed, digit by digit */
+  stage.innerHTML = "";
+  const box = document.createElement("div"); box.className = "compare";
+  const fs = Math.min(64, sizeFor(Math.max(R.len, typed.length))) + "px";
+  const row = (label, build) => {
+    const r = document.createElement("div"); r.className = "row";
+    const l = document.createElement("span"); l.className = "lab"; l.textContent = label;
+    const d = document.createElement("span"); d.className = "digits"; d.style.fontSize = fs;
+    build(d); r.append(l, d); box.appendChild(r);
+  };
+  row("it was", d => { d.textContent = R.n; });
+  if (!clean) row("you typed", d => {
+    if (!typed) { d.classList.add("gone"); d.textContent = "nothing"; return; }
+    const n = Math.max(typed.length, R.n.length);
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement("span");
+      if (i >= typed.length) { s.className = "gone"; s.textContent = "_"; }
+      else { s.textContent = typed[i]; if (typed[i] !== R.n[i]) s.className = "bad"; }
+      d.appendChild(s);
+    }
+  });
+  stage.appendChild(box);
+
+  if (clean) {
+    run.top = Math.max(run.top, R.len);
+    best[bestKey()] = Math.max(best[bestKey()] || 0, R.len);
+    run.len = Math.min(run.len + 1, MAXD);
+  } else run.misses++;
+  hist.unshift({ len: R.len, look: S.look, per: S.per, ok: clean, ms: Math.round(ms), t: Date.now() });
+  hist = hist.slice(0, 50);
+  save();
+  phase = run.misses > allowed() ? "over" : "result";
+  $("clock").textContent = fmt(ms / 1000);
+  paint();
+  $("go").focus({ preventScroll: true });
+}
+
+/* ---------- words on screen ---------- */
+function paint() {
+  const playing = phase === "look" || phase === "recall";
+  $("controls").setAttribute("aria-disabled", String(playing));
+  const len = playing ? R.len : run ? run.len : S.start;
+  $("sLevel").innerHTML = "digits <b>" + len + "</b>";
+  const a = allowed();
+  const left = run ? Math.max(0, a - run.misses) : a;
+  $("sLives").innerHTML = a ? "misses left <b>" + "■ ".repeat(left) + "□ ".repeat(a - left) + "</b>" : "";
+  const b = best[bestKey()];
+  $("sBest").innerHTML = "best <b>" + (b || "-") + "</b> at " + fmt(S.look) + " s" + (S.per === "digit" ? " a digit" : "");
+  if (phase === "idle") $("clock").textContent = fmt(lookMs(len) / 1000);
+
+  const msg = $("msg"), hint = $("hint"), go = $("go");
+  msg.className = "msg";
+  go.hidden = playing;
+  if (phase === "idle") {
+    msg.textContent = "";
+    hint.textContent = "a " + len + "-digit number shows for " + fmt(lookMs(len) / 1000) + " s, then hides. type it back. every clean round adds a digit.";
+    go.textContent = "start";
+  } else if (phase === "look") {
+    msg.textContent = "";
+    hint.textContent = "space hides it early";
+  } else if (phase === "recall") {
+    const t = ($("answer") || {}).value || "";
+    msg.textContent = t.length + " of " + dg(R.len);
+    hint.textContent = "enter checks";
+  } else if (phase === "over") {
+    msg.textContent = "run over. you got " + (run.top ? dg(run.top) : "none") + (run.top && run.top >= (best[bestKey()] || 0) ? ", your best at this setting" : "");
+    hint.textContent = "enter starts a new run";
+    go.textContent = "new run";
+  } else {
+    if (R.clean) { msg.className = "msg clean"; msg.textContent = "clean. " + dg(R.len) + ", typed in " + fmt(R.rms / 1000) + " s"; }
+    else msg.textContent = "not quite. " + (a - run.misses) + (a - run.misses === 1 ? " miss" : " misses") + " left";
+    hint.textContent = "enter for the next one (" + dg(run.len) + ")";
+    go.textContent = "next";
+  }
+  renderHist();
+}
+
+function renderHist() {
+  const rows = hist.slice(0, 12).map(h =>
+    "<tr><td>" + h.len + "</td><td>" + fmt(h.look) + " s" + (h.per === "digit" ? " a digit" : "") + "</td><td" + (h.ok ? ' class="cl">clean' : ">miss") + "</td><td>" + fmt(h.ms / 1000) + " s</td></tr>").join("");
+  $("hist").innerHTML = hist.length ? "<tr><th>digits</th><th>look</th><th>result</th><th>typing</th></tr>" + rows : "<tr><td>no rounds yet</td></tr>";
+}
+
+/* ---------- keys ---------- */
+$("go").addEventListener("click", () => startRound());
+stage.addEventListener("pointerdown", () => { if (phase === "look") hide(); });
+document.addEventListener("keydown", e => {
+  if (e.target.classList && e.target.classList.contains("num")) return;
+  if (phase === "recall") return;
+  if (phase === "look") {
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); hide(); }
+    return;
+  }
+  if (e.key === "Enter" || (e.key === " " && e.target.tagName !== "BUTTON")) {
+    if (e.target.tagName === "BUTTON" && e.target.id !== "go") return;
+    e.preventDefault(); startRound();
+  } else if (e.key === "Escape" && phase !== "idle") {
+    run = null; R = null; phase = "idle"; stage.innerHTML = ""; paint();
+  }
+});
+addEventListener("resize", () => {
+  const f = stage.querySelector(".flash");
+  if (f && R) f.style.fontSize = sizeFor(R.len) + "px";
+});
+
+renderControls();
+paint();
+}
+</script>
+</body>
+</html>
